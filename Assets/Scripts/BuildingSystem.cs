@@ -204,11 +204,16 @@ public partial class BuildingSystem : MonoBehaviour
                 b.hasManager = false;
         }
 
+        EnsureDecorationsInitialized();
+
         foreach (var slot in GetComponentsInChildren<BuildingSlot>(true))
         {
             var b = Find(slot.buildingId);
             if (b == null)
+            {
+                BindDecorationSlot(slot);
                 continue;
+            }
 
             b.slot = slot;
             slot.startsBuilt = b.unlocked;
@@ -226,6 +231,8 @@ public partial class BuildingSystem : MonoBehaviour
     {
         foreach (var b in buildings)
             SyncArt(b);
+
+        SyncDecorationArt();
 
         BuildUI();
 
@@ -732,13 +739,17 @@ public partial class BuildingSystem : MonoBehaviour
                 hiredSpecialists.Add(specialist.ToString());
         }
 
+        CaptureDecorationProgress(out var ownedDecorations, out var placedDecoration);
+
         return new GameProgressData
         {
             economy = CaptureEconomy(),
             buildings = records.ToArray(),
             hiredWorkers = TotalWorkers,
             paidWorkerHires = paidHires,
-            hiredSpecialists = hiredSpecialists.ToArray()
+            hiredSpecialists = hiredSpecialists.ToArray(),
+            ownedDecorations = ownedDecorations,
+            placedDecorationId = placedDecoration
         };
     }
 
@@ -799,6 +810,8 @@ public partial class BuildingSystem : MonoBehaviour
         foreach (var b in buildings)
             SyncArt(b);
 
+        ApplyDecorationProgress(data.ownedDecorations, data.placedDecorationId);
+
         Close();
 
         OnChanged?.Invoke();
@@ -821,6 +834,8 @@ public partial class BuildingSystem : MonoBehaviour
         {
             if (selected != null && (areaView || selected.IsSpa))
                 Close();
+
+            CloseDecorations();
         }
         else if (wasActive)
         {
@@ -865,6 +880,8 @@ public partial class BuildingSystem : MonoBehaviour
         if (b == null)
             return;
 
+        CloseDecorations();
+
         // During a wave a tap on a built building opens the panel in Boost mode (no Upgrade, no Close).
         // A construction site or the Spa does nothing during a wave.
         if (waveActive)
@@ -899,6 +916,8 @@ public partial class BuildingSystem : MonoBehaviour
 
         if (overlay != null)
             overlay.SetActive(false);
+
+        CloseDecorations();
     }
 
     private void Update()
@@ -910,6 +929,8 @@ public partial class BuildingSystem : MonoBehaviour
 
         if (selected != null)
             Refresh();
+
+        UpdateDecorations();
     }
 
     private void Refresh()
@@ -1240,6 +1261,8 @@ public partial class BuildingSystem : MonoBehaviour
             if (b != null)
                 b.MigrateLegacyNeed();
         }
+
+        LoadDecorationSpritesInEditor();
     }
 
     [ContextMenu("Debug: Seed starting Workers")]
@@ -1504,6 +1527,8 @@ public partial class BuildingSystem : MonoBehaviour
 
         if (overlay != null)
             Destroy(overlay);
+
+        CleanupDecorations();
     }
 }
 
@@ -1523,6 +1548,10 @@ public class GameProgressData
 
     // Hired MVP Specialists (e.g. "Butler", "Captain").
     public string[] hiredSpecialists = new string[0];
+
+    // Purchased and placed island decorations.
+    public string[] ownedDecorations = new string[0];
+    public string placedDecorationId;
 }
 
 [Serializable]
