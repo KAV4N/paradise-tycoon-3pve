@@ -5,6 +5,13 @@ using UnityEngine;
 using UnityEngine.Events;
 using UnityEngine.UI;
 
+// MVP Specialists: no assigned building, no wave effect; serve as roster prerequisites for VIP requests.
+public enum SpecialistType
+{
+    Butler = 0,
+    Captain = 1
+}
+
 // FR-003, S9 and level-derived capacity.
 public partial class BuildingSystem : MonoBehaviour
 {
@@ -118,6 +125,13 @@ public partial class BuildingSystem : MonoBehaviour
     [Tooltip("manager_multiplier: shortens service on every seat of the building, with or without a Worker. " +
              "Example x1.2. Keep the spread narrow (1.0-1.4).")]
     [Range(1f, 1.4f)] public float managerMultiplier = 1.2f;
+
+    [Header("Specialists - hiring (TUNING)")]
+    [Tooltip("One-time Coins price of a Specialist (Butler / Captain).")]
+    [Min(0)] public int specialistHireCost = 1000;
+
+    [SerializeField, HideInInspector] private bool hasButler;
+    [SerializeField, HideInInspector] private bool hasCaptain;
 
     [Header("Buildings - proposed Reputation tuning: 100 / 300 / 600")]
     public Building[] buildings =
@@ -332,21 +346,65 @@ public partial class BuildingSystem : MonoBehaviour
         return sum;
     }
 
-    // Hard rule: there are always fewer Workers than slots, whatever the tuned ratio is.
+    // Hard rule: there are always n - 1 Workers allowed for n total slots, leaving 1 free slot for moving.
     public int WorkerCap()
     {
         int slots = TotalWorkerSlots();
-
-        if (slots <= 0)
-            return 0;
-
-        int byRatio = Mathf.FloorToInt(workerCapRatio * slots + 0.0001f);
-
-        return Mathf.Clamp(byRatio, 0, slots - 1);
+        return slots <= 0 ? 0 : slots - 1;
     }
 
     public int NextWorkerHireCost() =>
         baseWorkerHireCost + workerHireCostStep * Mathf.Max(0, paidHires);
+
+    public Building FindFirstAvailableWorkerTarget()
+    {
+        foreach (var b in buildings)
+        {
+            if (b != null && b.unlocked && !b.IsSpa && HasFreeWorkerSlot(b))
+                return b;
+        }
+
+        return null;
+    }
+
+    public bool CanHireWorker(out string reason)
+    {
+        reason = null;
+
+        if (waveActive)
+        {
+            reason = "Hire available between waves";
+            return false;
+        }
+
+        if (TotalWorkers >= WorkerCap())
+        {
+            reason = "Upgrade buildings to open more shifts";
+            return false;
+        }
+
+        if (FindFirstAvailableWorkerTarget() == null)
+        {
+            reason = "No free worker slot";
+            return false;
+        }
+
+        int cost = NextWorkerHireCost();
+
+        if (coins < cost)
+        {
+            reason = $"Missing: {cost - coins} Coins";
+            return false;
+        }
+
+        return true;
+    }
+
+    public bool TryHireWorker()
+    {
+        var target = FindFirstAvailableWorkerTarget();
+        return target != null && TryHireWorker(target);
+    }
 
     public bool CanHireWorker(Building target, out string reason)
     {
@@ -526,6 +584,91 @@ public partial class BuildingSystem : MonoBehaviour
         return true;
     }
 
+    // Specialists (Butler, Captain) - no building, no wave effect, prerequisite for VIP requests.
+
+    public static readonly SpecialistType[] AllSpecialists =
+    {
+        SpecialistType.Butler,
+        SpecialistType.Captain
+    };
+
+    public string SpecialistTitle(SpecialistType specialist)
+    {
+        switch (specialist)
+        {
+            case SpecialistType.Butler: return "Butler";
+            case SpecialistType.Captain: return "Captain";
+            default: return null;
+        }
+    }
+
+    public bool HasSpecialist(SpecialistType specialist)
+    {
+        switch (specialist)
+        {
+            case SpecialistType.Butler: return hasButler;
+            case SpecialistType.Captain: return hasCaptain;
+            default: return false;
+        }
+    }
+
+    public int SpecialistHireCost(SpecialistType specialist) =>
+        SpecialistTitle(specialist) != null ? specialistHireCost : 0;
+
+    public bool CanHireSpecialist(SpecialistType specialist, out string reason)
+    {
+        reason = null;
+
+        if (waveActive)
+        {
+            reason = "Hire available between waves";
+            return false;
+        }
+
+        if (SpecialistTitle(specialist) == null)
+        {
+            reason = "Invalid specialist";
+            return false;
+        }
+
+        if (HasSpecialist(specialist))
+        {
+            reason = "Specialist already hired";
+            return false;
+        }
+
+        if (coins < specialistHireCost)
+        {
+            reason = $"Missing: {specialistHireCost - coins} Coins";
+            return false;
+        }
+
+        return true;
+    }
+
+    public bool TryHireSpecialist(SpecialistType specialist)
+    {
+        if (!CanHireSpecialist(specialist, out _))
+            return false;
+
+        if (!SpendCurrencies(specialistHireCost, 0, 0, 0))
+            return false;
+
+        switch (specialist)
+        {
+            case SpecialistType.Butler: hasButler = true; break;
+            case SpecialistType.Captain: hasCaptain = true; break;
+        }
+
+        resortValueSystem.Add(ref resortValue, resortValueSystem.specialistHireGain);
+
+        OnChanged?.Invoke();
+        RefreshHud();
+        Refresh();
+
+        return true;
+    }
+
     // Combined service speed multiplier of a building: utilization x manager_multiplier.
     // Energy is not part of it yet. Never 0 for a built wave building.
     public float ServiceMultiplier(Building b)
@@ -582,12 +725,20 @@ public partial class BuildingSystem : MonoBehaviour
             });
         }
 
+        var hiredSpecialists = new List<string>();
+        foreach (var specialist in AllSpecialists)
+        {
+            if (HasSpecialist(specialist))
+                hiredSpecialists.Add(specialist.ToString());
+        }
+
         return new GameProgressData
         {
             economy = CaptureEconomy(),
             buildings = records.ToArray(),
             hiredWorkers = TotalWorkers,
-            paidWorkerHires = paidHires
+            paidWorkerHires = paidHires,
+            hiredSpecialists = hiredSpecialists.ToArray()
         };
     }
 
@@ -625,6 +776,24 @@ public partial class BuildingSystem : MonoBehaviour
         }
 
         paidHires = Mathf.Max(0, data.paidWorkerHires);
+
+        hasButler = false;
+        hasCaptain = false;
+        if (data.hiredSpecialists != null)
+        {
+            foreach (var entry in data.hiredSpecialists)
+            {
+                if (!Enum.TryParse(entry, out SpecialistType specialist))
+                    continue;
+
+                switch (specialist)
+                {
+                    case SpecialistType.Butler: hasButler = true; break;
+                    case SpecialistType.Captain: hasCaptain = true; break;
+                }
+            }
+        }
+
         resortValueSystem.ClearReviewLabel();
 
         foreach (var b in buildings)
@@ -1351,6 +1520,9 @@ public class GameProgressData
 
     // Workers bought for Coins. Drives the price of the next hire.
     public int paidWorkerHires;
+
+    // Hired MVP Specialists (e.g. "Butler", "Captain").
+    public string[] hiredSpecialists = new string[0];
 }
 
 [Serializable]

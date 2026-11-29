@@ -6,7 +6,8 @@ using UnityEngine.UI;
 // S3 Worker Allocation - shows Worker distribution and moves a Worker to another building
 // (free and instant, before a wave and during a wave; during a wave closing returns to S2).
 //
-// The UI is made by you in the scene; this script only uses the references you assign.
+// The UI is made by you in the scene; this script only uses the references you assign
+// and creates missing mobile layout helpers (scroll, global hire, side-by-side specialists) if omitted.
 public sealed class WorkerAllocationUI : MonoBehaviour
 {
     [Header("Model")]
@@ -23,9 +24,16 @@ public sealed class WorkerAllocationUI : MonoBehaviour
     [SerializeField] private TMP_Text summaryText;          // optional: "Workers: 3 | Worker slots: 5"
     [SerializeField] private TMP_Text hintText;             // optional: tells the player what to tap next
 
-    [Header("Rows")]
+    [Header("Rows & Scroll")]
     [SerializeField] private RectTransform rowContainer;    // parent with a Vertical Layout Group
     [SerializeField] private WorkerAllocationRow rowPrefab; // prefab with WorkerAllocationRow on its root
+    [SerializeField] private ScrollRect scrollRect;         // optional: auto-created around rowContainer if omitted
+
+    [Header("Specialists Side-by-Side (optional - auto-created if omitted)")]
+    [SerializeField] private Button butlerButton;
+    [SerializeField] private TMP_Text butlerText;
+    [SerializeField] private Button captainButton;
+    [SerializeField] private TMP_Text captainText;
 
     [Header("Row colors")]
     [SerializeField] private Color normalColor = new Color(0.10f, 0.22f, 0.28f);
@@ -33,13 +41,15 @@ public sealed class WorkerAllocationUI : MonoBehaviour
     [SerializeField] private Color targetColor = new Color(0.12f, 0.45f, 0.30f);
 
     [Header("Texts")]
-    [SerializeField] private string moveHint = "Moving a Worker from {0}. Tap a building with a free slot (or the same one to cancel).";
+    [SerializeField] private string moveHint = "Moving a Worker from {0}. Tap a building with a free slot, a full building to switch, or the same one to cancel.";
 
     private readonly List<WorkerAllocationRow> rows = new List<WorkerAllocationRow>();
+    private RectTransform specialistContainer;
     private BuildingSystem.Building source;
     private BuildingSystem.Building lastFrom, lastTo;
     private float feedbackUntil;
     private bool moving;
+    private bool layoutInitialized;
 
     private void Update()
     {
@@ -75,6 +85,7 @@ public sealed class WorkerAllocationUI : MonoBehaviour
 #endif
         }
 
+        EnsureMobileLayout();
         SetCanvasVisible(false);
     }
 
@@ -120,18 +131,19 @@ public sealed class WorkerAllocationUI : MonoBehaviour
     // Called by the HUD button (null) or by a building tap during a wave (that building is preselected).
     public void Open(BuildingSystem.Building preselected)
     {
+        EnsureMobileLayout();
         feedbackUntil = 0;
         lastFrom = lastTo = null;
         source = preselected != null && buildingSystem.GetWorkerCount(preselected) > 0 ? preselected : null;
 
         SetCanvasVisible(true);
         Rebuild();
+        if (scrollRect != null) scrollRect.verticalNormalizedPosition = 1f;
     }
 
     public void Close()
     {
         source = null;
-
         SetCanvasVisible(false);
     }
 
@@ -155,11 +167,20 @@ public sealed class WorkerAllocationUI : MonoBehaviour
     {
         feedbackUntil = 0;
         lastFrom = lastTo = null;
+
         if (source == null)
         {
             if (buildingSystem.GetWorkerCount(b) > 0) source = b;
         }
-        else if (source == b) source = null;
+        else if (source == b)
+        {
+            source = null;
+        }
+        else if (!buildingSystem.CanAddWorker(b))
+        {
+            // Building is full (no free slot): switch selection to it so a worker can be moved from it.
+            if (buildingSystem.GetWorkerCount(b) > 0) source = b;
+        }
         else
         {
             var from = source;
@@ -167,6 +188,7 @@ public sealed class WorkerAllocationUI : MonoBehaviour
             moving = true;
             try { moved = buildingSystem.TryMoveWorker(from, b); }
             finally { moving = false; }
+
             if (moved)
             {
                 lastFrom = from;
@@ -174,8 +196,12 @@ public sealed class WorkerAllocationUI : MonoBehaviour
                 feedbackUntil = Time.unscaledTime + 2.5f;
                 source = null;
             }
-            else if (buildingSystem.GetWorkerCount(b) > 0) source = b;
+            else if (buildingSystem.GetWorkerCount(b) > 0)
+            {
+                source = b;
+            }
         }
+
         Rebuild();
     }
 
@@ -183,6 +209,8 @@ public sealed class WorkerAllocationUI : MonoBehaviour
     {
         if (buildingSystem == null || rowContainer == null || rowPrefab == null)
             return;
+
+        EnsureMobileLayout();
 
         foreach (var r in rows)
             if (r != null) { r.gameObject.SetActive(false); Destroy(r.gameObject); }
@@ -196,20 +224,25 @@ public sealed class WorkerAllocationUI : MonoBehaviour
 
             var row = Instantiate(rowPrefab, rowContainer);
             row.gameObject.SetActive(true);
+            ApplyMobileRowLayout(row);
             rows.Add(row);
             Fill(row, b);
         }
+
+        RefreshSpecialists();
 
         if (titleText != null)
             titleText.text = CanShop ? "STAFF - HIRE & ASSIGN" : "WORKER ALLOCATION";
 
         if (summaryText != null)
-            summaryText.text = $"Coins: {buildingSystem.coins:N0}   |   Workers: {buildingSystem.TotalWorkers}/{buildingSystem.WorkerCap()}   |   Slots: {buildingSystem.TotalWorkerSlots()}";
+            summaryText.text = $"Workers: {buildingSystem.TotalWorkers}/{buildingSystem.WorkerCap()}   |   Slots: {buildingSystem.TotalWorkerSlots()}";
 
         if (hintText != null)
             hintText.text = lastFrom != null && lastTo != null
                 ? $"Worker moved: {lastFrom.displayName} -> {lastTo.displayName}"
                 : source == null ? string.Empty : string.Format(moveHint, source.displayName);
+
+        LayoutRebuilder.ForceRebuildLayoutImmediate(rowContainer);
     }
 
     private void Fill(WorkerAllocationRow row, BuildingSystem.Building b)
@@ -221,6 +254,7 @@ public sealed class WorkerAllocationUI : MonoBehaviour
         bool isSource = source == b;
         bool canReceive = source != null && !isSource && buildingSystem.CanAddWorker(b);
         bool canPick = source == null && workers > 0;
+        bool canSwapSource = source != null && !isSource && !canReceive && workers > 0;
 
         if (row.nameText != null) row.nameText.text = $"{b.displayName} (Lv {b.level})";
         if (row.countText != null) row.countText.text = $"Workers {workers}/{slots}";
@@ -231,87 +265,92 @@ public sealed class WorkerAllocationUI : MonoBehaviour
             row.actionText.text =
                 isSource ? "CANCEL MOVE" :
                 canReceive ? "MOVE HERE" :
-                canPick ? "PICK" :
-                source != null && !buildingSystem.CanAddWorker(b) ? "NO FREE SLOT" : "";
+                canSwapSource ? "FULL - PICK" :
+                "PICK";
         }
 
-        bool full = source != null && !isSource && !canReceive;
+        bool disabled = source != null && !isSource && !canReceive && workers <= 0;
         if (row.rowImage != null)
-            row.rowImage.color = full ? new Color(0.07f, 0.12f, 0.14f, 0.95f) : normalColor;
+            row.rowImage.color = disabled ? new Color(0.07f, 0.12f, 0.14f, 0.95f) : normalColor;
         if (row.selectionOutline != null)
         {
             row.selectionOutline.enabled = isSource || canReceive;
             row.selectionOutline.effectColor = isSource ? sourceColor : targetColor;
         }
         if (isSource) ShowPreview(row, b, -1);
-        row.hoverChanged = hovered =>
-        {
-            if (!canReceive || row == null) return;
-            if (hovered) ShowPreview(row, b, 1);
-            else
-            {
-                if (row.countText != null) row.countText.text = $"Workers {workers}/{slots}";
-                if (row.speedText != null) row.speedText.text = $"Service {percent}%";
-            }
-        };
 
         if (row.button != null)
         {
-            row.button.interactable = isSource || canReceive || canPick || (source != null && workers > 0);
+            bool interactable = isSource || canReceive || canPick || canSwapSource;
+            row.button.interactable = interactable;
+            if (row.button.gameObject != row.gameObject && row.button.image != null)
+            {
+                row.button.image.color =
+                    isSource ? sourceColor :
+                    canReceive ? targetColor :
+                    interactable ? new Color(0.16f, 0.42f, 0.52f, 1f) :
+                    new Color(0.10f, 0.16f, 0.20f, 0.70f);
+            }
             var captured = b;
             row.button.onClick.AddListener(() => OnRowClicked(captured));
         }
+
         FillHiring(row, b);
     }
 
     private void FillHiring(WorkerAllocationRow row, BuildingSystem.Building b)
     {
-        bool capped = buildingSystem.TotalWorkers >= buildingSystem.WorkerCap();
-        bool freeSlot = buildingSystem.HasFreeWorkerSlot(b);
-        string workerReason = "Hiring available between waves";
-        string managerReason = "Hiring available between waves";
-        bool workerAllowed = CanShop && buildingSystem.CanHireWorker(b, out workerReason);
-        bool managerAllowed = CanShop && buildingSystem.CanHireManager(b, out managerReason);
-        bool workerOffer = CanShop && !capped && freeSlot;
-        bool managerOffer = CanShop && !b.hasManager;
+        bool workerAllowed = CanShop && buildingSystem.CanHireWorker(b, out _);
+        bool managerAllowed = CanShop && buildingSystem.CanHireManager(b, out _);
 
         if (row.hireWorkerButton != null)
         {
-            row.hireWorkerButton.gameObject.SetActive(workerOffer);
+            row.hireWorkerButton.gameObject.SetActive(true);
             row.hireWorkerButton.interactable = workerAllowed;
             row.hireWorkerButton.onClick.AddListener(() => Hire(b, false));
         }
         if (row.hireWorkerText != null)
-        {
-            float nextUtilization = b.workers == 0 ? 1f : buildingSystem.Utilization(b) +
-                (b.workers == 1 ? buildingSystem.utilizationSecond : buildingSystem.utilizationThird);
-            int after = Mathf.RoundToInt(nextUtilization * buildingSystem.ManagerMultiplier(b) * 100f);
-            row.hireWorkerText.text = $"Hire Worker - {buildingSystem.NextWorkerHireCost():N0} Coins\n" +
-                (workerAllowed ? $"Service {Mathf.RoundToInt(buildingSystem.ServiceMultiplier(b) * 100f)}% -> {after}%" : workerReason);
-        }
+            row.hireWorkerText.text = $"Hire Worker\n{buildingSystem.NextWorkerHireCost():N0} Coins";
         if (row.workerUnavailableText != null)
-        {
-            row.workerUnavailableText.gameObject.SetActive(!workerOffer);
-            row.workerUnavailableText.text = !CanShop ? "Hire Workers between waves" :
-                capped ? "Upgrade buildings to open more shifts" : "No free Worker slot";
-        }
+            row.workerUnavailableText.gameObject.SetActive(false);
 
         string managerTitle = buildingSystem.ManagerTitle(b);
-        string multiplier = buildingSystem.managerMultiplier.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
         if (row.hireManagerButton != null)
         {
-            row.hireManagerButton.gameObject.SetActive(managerOffer);
+            row.hireManagerButton.gameObject.SetActive(true);
             row.hireManagerButton.interactable = managerAllowed;
             row.hireManagerButton.onClick.AddListener(() => Hire(b, true));
         }
         if (row.hireManagerText != null)
-            row.hireManagerText.text = $"Hire {managerTitle} - {buildingSystem.managerHireCost:N0} Coins\n" +
-                (managerAllowed ? $"Service x{multiplier} on every seat" : managerReason);
+            row.hireManagerText.text = b.hasManager
+                ? $"{managerTitle}\nHired"
+                : $"Hire {managerTitle}\n{buildingSystem.managerHireCost:N0} Coins";
         if (row.managerUnavailableText != null)
-        {
-            row.managerUnavailableText.gameObject.SetActive(!managerOffer);
-            row.managerUnavailableText.text = b.hasManager ? $"{managerTitle} hired - Service x{multiplier}" : "Hire Managers between waves";
-        }
+            row.managerUnavailableText.gameObject.SetActive(false);
+    }
+
+    private void RefreshSpecialists()
+    {
+        RefreshSpecialistButton(SpecialistType.Butler, butlerButton, butlerText);
+        RefreshSpecialistButton(SpecialistType.Captain, captainButton, captainText);
+    }
+
+    private void RefreshSpecialistButton(SpecialistType specialist, Button button, TMP_Text label)
+    {
+        if (button == null && label == null) return;
+
+        string title = buildingSystem.SpecialistTitle(specialist);
+        bool hired = buildingSystem.HasSpecialist(specialist);
+        bool allowed = CanShop && buildingSystem.CanHireSpecialist(specialist, out _);
+        int cost = buildingSystem.SpecialistHireCost(specialist);
+
+        if (button != null)
+            button.interactable = allowed;
+
+        if (label != null)
+            label.text = hired
+                ? $"{title}\nHired"
+                : $"Hire {title}\n{cost:N0} Coins";
     }
 
     private void Hire(BuildingSystem.Building b, bool manager)
@@ -322,5 +361,378 @@ public sealed class WorkerAllocationUI : MonoBehaviour
         lastFrom = lastTo = null;
         bool hired = manager ? buildingSystem.TryHireManager(b) : buildingSystem.TryHireWorker(b);
         if (!hired) Rebuild(); // Successful purchases refresh through OnChanged.
+    }
+
+    private void HireSpecialist(SpecialistType specialist)
+    {
+        if (!CanShop) { Rebuild(); return; }
+        source = null;
+        feedbackUntil = 0;
+        lastFrom = lastTo = null;
+        if (!buildingSystem.TryHireSpecialist(specialist))
+            Rebuild(); // Successful purchases refresh through OnChanged.
+    }
+
+    private RectTransform externalContainer;
+
+    private void EnsureMobileLayout()
+    {
+        if (layoutInitialized) return;
+        layoutInitialized = true;
+
+        EnsureScrollRect();
+        EnsureSpecialistButtons();
+    }
+
+    private void EnsureScrollRect()
+    {
+        if (rowContainer == null) return;
+
+        if (scrollRect == null)
+            scrollRect = rowContainer.GetComponentInParent<ScrollRect>();
+
+        if (scrollRect == null)
+        {
+            var parent = rowContainer.parent as RectTransform;
+            if (parent != null)
+            {
+                int siblingIndex = rowContainer.GetSiblingIndex();
+
+                // Wrap the original rowContainer rect in a VerticalLayoutGroup container so
+                // GlobalHireWorkerBar (top), ScrollView (middle, flexible), and SpecialistsRow (bottom)
+                // sit cleanly outside the scrollbar without overlapping.
+                var bodyGo = new GameObject("StaffLayoutBody", typeof(RectTransform), typeof(VerticalLayoutGroup));
+                var bodyRt = bodyGo.GetComponent<RectTransform>();
+                bodyRt.SetParent(parent, false);
+                bodyRt.SetSiblingIndex(siblingIndex);
+                bodyRt.anchorMin = rowContainer.anchorMin;
+                bodyRt.anchorMax = rowContainer.anchorMax;
+                bodyRt.pivot = rowContainer.pivot;
+                bodyRt.anchoredPosition = rowContainer.anchoredPosition;
+                bodyRt.sizeDelta = rowContainer.sizeDelta;
+                bodyRt.offsetMin = rowContainer.offsetMin;
+                bodyRt.offsetMax = rowContainer.offsetMax;
+
+                var bodyLayout = bodyGo.GetComponent<VerticalLayoutGroup>();
+                bodyLayout.childControlWidth = true;
+                bodyLayout.childControlHeight = true;
+                bodyLayout.childForceExpandWidth = true;
+                bodyLayout.childForceExpandHeight = false;
+                bodyLayout.spacing = 10f;
+
+                externalContainer = bodyRt;
+
+                var scrollGo = new GameObject("ScrollView", typeof(RectTransform), typeof(Image), typeof(ScrollRect), typeof(LayoutElement));
+                var scrollRt = scrollGo.GetComponent<RectTransform>();
+                scrollRt.SetParent(bodyRt, false);
+
+                var scrollLe = scrollGo.GetComponent<LayoutElement>();
+                scrollLe.flexibleHeight = 1f;
+                scrollLe.minHeight = 120f;
+
+                var scrollBg = scrollGo.GetComponent<Image>();
+                scrollBg.color = new Color(0f, 0f, 0f, 0f);
+                scrollBg.raycastTarget = true;
+
+                var viewportGo = new GameObject("Viewport", typeof(RectTransform), typeof(RectMask2D));
+                var viewportRt = viewportGo.GetComponent<RectTransform>();
+                viewportRt.SetParent(scrollRt, false);
+                viewportRt.anchorMin = Vector2.zero;
+                viewportRt.anchorMax = Vector2.one;
+                viewportRt.offsetMin = new Vector2(0f, 0f);
+                viewportRt.offsetMax = new Vector2(-18f, 0f);
+
+                rowContainer.SetParent(viewportRt, false);
+                rowContainer.anchorMin = new Vector2(0f, 1f);
+                rowContainer.anchorMax = new Vector2(1f, 1f);
+                rowContainer.pivot = new Vector2(0.5f, 1f);
+                rowContainer.anchoredPosition = Vector2.zero;
+                rowContainer.sizeDelta = new Vector2(0f, rowContainer.sizeDelta.y);
+
+                var scrollbar = CreateVerticalScrollbar(scrollRt);
+
+                scrollRect = scrollGo.GetComponent<ScrollRect>();
+                scrollRect.viewport = viewportRt;
+                scrollRect.content = rowContainer;
+                scrollRect.verticalScrollbar = scrollbar;
+                scrollRect.verticalScrollbarVisibility = ScrollRect.ScrollbarVisibility.AutoHideAndExpandViewport;
+            }
+        }
+        else
+        {
+            externalContainer = scrollRect.transform.parent as RectTransform;
+        }
+
+        if (scrollRect != null)
+        {
+            scrollRect.horizontal = false;
+            scrollRect.vertical = true;
+            scrollRect.movementType = ScrollRect.MovementType.Elastic;
+            scrollRect.scrollSensitivity = 30f;
+        }
+
+        var fitter = rowContainer.GetComponent<ContentSizeFitter>();
+        if (fitter == null) fitter = rowContainer.gameObject.AddComponent<ContentSizeFitter>();
+        fitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+    }
+
+    private static Scrollbar CreateVerticalScrollbar(RectTransform parent)
+    {
+        var sbGo = new GameObject("Scrollbar Vertical", typeof(RectTransform), typeof(Image), typeof(Scrollbar));
+        var sbRt = sbGo.GetComponent<RectTransform>();
+        sbRt.SetParent(parent, false);
+        sbRt.anchorMin = new Vector2(1f, 0f);
+        sbRt.anchorMax = new Vector2(1f, 1f);
+        sbRt.pivot = new Vector2(1f, 0.5f);
+        sbRt.anchoredPosition = Vector2.zero;
+        sbRt.sizeDelta = new Vector2(14f, 0f);
+
+        var trackImg = sbGo.GetComponent<Image>();
+        trackImg.color = new Color(0.05f, 0.10f, 0.14f, 0.65f);
+
+        var slidingArea = new GameObject("Sliding Area", typeof(RectTransform));
+        var slidingRt = slidingArea.GetComponent<RectTransform>();
+        slidingRt.SetParent(sbRt, false);
+        slidingRt.anchorMin = Vector2.zero;
+        slidingRt.anchorMax = Vector2.one;
+        slidingRt.offsetMin = Vector2.zero;
+        slidingRt.offsetMax = Vector2.zero;
+
+        var handleGo = new GameObject("Handle", typeof(RectTransform), typeof(Image));
+        var handleRt = handleGo.GetComponent<RectTransform>();
+        handleRt.SetParent(slidingRt, false);
+        handleRt.offsetMin = Vector2.zero;
+        handleRt.offsetMax = Vector2.zero;
+
+        var handleImg = handleGo.GetComponent<Image>();
+        handleImg.color = new Color(0.45f, 0.72f, 0.80f, 0.90f);
+
+        var scrollbar = sbGo.GetComponent<Scrollbar>();
+        scrollbar.direction = Scrollbar.Direction.BottomToTop;
+        scrollbar.handleRect = handleRt;
+        scrollbar.targetGraphic = handleImg;
+        return scrollbar;
+    }
+
+    private void EnsureSpecialistButtons()
+    {
+        if (butlerButton != null && captainButton != null)
+        {
+            butlerButton.onClick.AddListener(() => HireSpecialist(SpecialistType.Butler));
+            captainButton.onClick.AddListener(() => HireSpecialist(SpecialistType.Captain));
+            return;
+        }
+
+        RectTransform parent = externalContainer != null ? externalContainer : rowContainer;
+        if (parent == null) return;
+
+        var sectionGo = new GameObject("SpecialistsSection", typeof(RectTransform), typeof(Image), typeof(VerticalLayoutGroup), typeof(LayoutElement));
+        var sectionRt = sectionGo.GetComponent<RectTransform>();
+        sectionRt.SetParent(parent, false);
+        if (scrollRect != null && scrollRect.transform.parent == parent)
+            sectionRt.SetSiblingIndex(scrollRect.transform.GetSiblingIndex() + 1);
+
+        var sectionBg = sectionGo.GetComponent<Image>();
+        sectionBg.color = new Color(0.06f, 0.14f, 0.19f, 0.95f);
+
+        var sectionLayout = sectionGo.GetComponent<VerticalLayoutGroup>();
+        sectionLayout.padding = new RectOffset(10, 10, 8, 10);
+        sectionLayout.spacing = 6f;
+        sectionLayout.childControlWidth = true;
+        sectionLayout.childControlHeight = true;
+        sectionLayout.childForceExpandWidth = true;
+        sectionLayout.childForceExpandHeight = false;
+
+        var sectionLe = sectionGo.GetComponent<LayoutElement>();
+        sectionLe.minHeight = 124f;
+        sectionLe.preferredHeight = 124f;
+        sectionLe.flexibleHeight = 0f;
+
+        var dividerGo = new GameObject("Divider", typeof(RectTransform), typeof(Image), typeof(LayoutElement));
+        dividerGo.GetComponent<RectTransform>().SetParent(sectionRt, false);
+        dividerGo.GetComponent<Image>().color = new Color(0.45f, 0.72f, 0.80f, 0.65f);
+        var dividerLe = dividerGo.GetComponent<LayoutElement>();
+        dividerLe.minHeight = 2f;
+        dividerLe.preferredHeight = 2f;
+
+        var headerGo = new GameObject("SpecialistsHeader", typeof(RectTransform), typeof(TextMeshProUGUI), typeof(LayoutElement));
+        headerGo.GetComponent<RectTransform>().SetParent(sectionRt, false);
+        var headerText = headerGo.GetComponent<TextMeshProUGUI>();
+        headerText.text = "SPECIALISTS (VIP)";
+        headerText.alignment = TextAlignmentOptions.Center;
+        headerText.fontSize = 18f;
+        headerText.fontStyle = FontStyles.Bold;
+        headerText.color = new Color(0.85f, 0.95f, 1f, 1f);
+        if (titleText != null && titleText.font != null)
+            headerText.font = titleText.font;
+        var headerLe = headerGo.GetComponent<LayoutElement>();
+        headerLe.minHeight = 24f;
+        headerLe.preferredHeight = 24f;
+
+        var rowGo = new GameObject("SpecialistsRow", typeof(RectTransform), typeof(HorizontalLayoutGroup), typeof(LayoutElement));
+        specialistContainer = rowGo.GetComponent<RectTransform>();
+        specialistContainer.SetParent(sectionRt, false);
+
+        var layout = rowGo.GetComponent<HorizontalLayoutGroup>();
+        layout.childControlWidth = true;
+        layout.childControlHeight = true;
+        layout.childForceExpandWidth = true;
+        layout.childForceExpandHeight = true;
+        layout.spacing = 12f;
+
+        var le = rowGo.GetComponent<LayoutElement>();
+        le.minHeight = 72f;
+        le.preferredHeight = 72f;
+        le.flexibleHeight = 1f;
+
+        Button template = rowPrefab != null ? rowPrefab.hireManagerButton : null;
+
+        if (butlerButton == null)
+            butlerButton = CreateActionButton("HireButlerButton", specialistContainer, template, out butlerText);
+        if (captainButton == null)
+            captainButton = CreateActionButton("HireCaptainButton", specialistContainer, template, out captainText);
+
+        butlerButton.onClick.AddListener(() => HireSpecialist(SpecialistType.Butler));
+        captainButton.onClick.AddListener(() => HireSpecialist(SpecialistType.Captain));
+    }
+
+    private Button CreateActionButton(string name, RectTransform parent, Button template, out TMP_Text label)
+    {
+        Button btn;
+        if (template != null)
+        {
+            btn = Instantiate(template, parent);
+            btn.name = name;
+            btn.onClick.RemoveAllListeners();
+            label = btn.GetComponentInChildren<TMP_Text>(true);
+        }
+        else
+        {
+            var go = new GameObject(name, typeof(RectTransform), typeof(Image), typeof(Button));
+            go.GetComponent<RectTransform>().SetParent(parent, false);
+            go.GetComponent<Image>().color = new Color(0.16f, 0.36f, 0.44f, 1f);
+            btn = go.GetComponent<Button>();
+
+            var txtGo = new GameObject("Label", typeof(RectTransform), typeof(TextMeshProUGUI));
+            var txtRt = txtGo.GetComponent<RectTransform>();
+            txtRt.SetParent(go.transform, false);
+            txtRt.anchorMin = Vector2.zero;
+            txtRt.anchorMax = Vector2.one;
+            txtRt.offsetMin = new Vector2(8f, 4f);
+            txtRt.offsetMax = new Vector2(-8f, -4f);
+
+            label = txtGo.GetComponent<TextMeshProUGUI>();
+            label.alignment = TextAlignmentOptions.Center;
+            label.fontSize = 20f;
+            label.color = Color.white;
+        }
+
+        var btnLe = btn.GetComponent<LayoutElement>();
+        if (btnLe == null) btnLe = btn.gameObject.AddComponent<LayoutElement>();
+        btnLe.flexibleWidth = 1f;
+        btn.gameObject.SetActive(true);
+        return btn;
+    }
+
+    private void ApplyMobileRowLayout(WorkerAllocationRow row)
+    {
+        if (row == null) return;
+
+        const float rightButtonStart = 0.71f;
+        var rowHlg = row.GetComponent<HorizontalLayoutGroup>();
+
+        if (row.button == null || row.button.gameObject == row.gameObject)
+        {
+            if (row.button != null)
+            {
+                row.button.onClick.RemoveAllListeners();
+                row.button.enabled = false;
+            }
+
+            var pickGo = new GameObject("PickMoveButton", typeof(RectTransform), typeof(Image), typeof(Button));
+            var pickRt = pickGo.GetComponent<RectTransform>();
+            pickRt.SetParent(row.transform, false);
+
+            var pickBtn = pickGo.GetComponent<Button>();
+            pickBtn.targetGraphic = pickGo.GetComponent<Image>();
+
+            if (row.actionText != null)
+            {
+                var actionRt = row.actionText.rectTransform;
+                actionRt.SetParent(pickRt, false);
+                actionRt.anchorMin = Vector2.zero;
+                actionRt.anchorMax = Vector2.one;
+                actionRt.pivot = new Vector2(0.5f, 0.5f);
+                actionRt.offsetMin = new Vector2(6f, 4f);
+                actionRt.offsetMax = new Vector2(-6f, -4f);
+                row.actionText.alignment = TextAlignmentOptions.Center;
+            }
+
+            row.button = pickBtn;
+        }
+
+        if (rowHlg != null)
+        {
+            if (row.hireWorkerButton != null) row.hireWorkerButton.transform.SetAsFirstSibling();
+            if (row.hireManagerButton != null)
+            {
+                int idx = row.hireWorkerButton != null ? row.hireWorkerButton.transform.GetSiblingIndex() + 1 : 0;
+                row.hireManagerButton.transform.SetSiblingIndex(idx);
+            }
+
+            var btnRt = row.button.GetComponent<RectTransform>();
+            btnRt.SetAsLastSibling();
+            var le = row.button.GetComponent<LayoutElement>();
+            if (le == null) le = row.button.gameObject.AddComponent<LayoutElement>();
+            le.minWidth = 150f;
+            le.preferredWidth = 170f;
+            le.flexibleHeight = 1f;
+        }
+        else
+        {
+            var btnRt = row.button.GetComponent<RectTransform>();
+            btnRt.anchorMin = new Vector2(rightButtonStart, 0f);
+            btnRt.anchorMax = Vector2.one;
+            btnRt.pivot = new Vector2(0.5f, 0.5f);
+            btnRt.offsetMin = new Vector2(6f, 6f);
+            btnRt.offsetMax = new Vector2(-6f, -6f);
+
+            PlaceButtonInSlot(row.nameText != null ? row.nameText.rectTransform : null, 0.015f, 0.280f);
+            PlaceButtonInSlot(row.countText != null ? row.countText.rectTransform : null, 0.280f, 0.470f);
+            PlaceButtonInSlot(row.speedText != null ? row.speedText.rectTransform : null, 0.470f, 0.690f);
+
+            PlaceButtonInSlot(row.hireWorkerButton != null ? row.hireWorkerButton.GetComponent<RectTransform>() : null, 0.015f, 0.345f);
+            PlaceButtonInSlot(row.hireManagerButton != null ? row.hireManagerButton.GetComponent<RectTransform>() : null, 0.360f, 0.690f);
+            ShiftControlLeft(row.workerUnavailableText != null ? row.workerUnavailableText.rectTransform : null, rightButtonStart - 0.02f);
+            ShiftControlLeft(row.managerUnavailableText != null ? row.managerUnavailableText.rectTransform : null, rightButtonStart - 0.02f);
+        }
+    }
+
+    private static void PlaceButtonInSlot(RectTransform rt, float minX, float maxX)
+    {
+        if (rt == null) return;
+        rt.anchorMin = new Vector2(minX, rt.anchorMin.y);
+        rt.anchorMax = new Vector2(maxX, rt.anchorMax.y);
+        rt.offsetMin = new Vector2(4f, rt.offsetMin.y);
+        rt.offsetMax = new Vector2(-4f, rt.offsetMax.y);
+    }
+
+    private static void ShiftControlLeft(RectTransform rt, float maxRightAnchor)
+    {
+        if (rt == null) return;
+
+        if (rt.anchorMax.x > maxRightAnchor)
+        {
+            float scale = maxRightAnchor / rt.anchorMax.x;
+            rt.anchorMin = new Vector2(rt.anchorMin.x * scale, rt.anchorMin.y);
+            rt.anchorMax = new Vector2(maxRightAnchor, rt.anchorMax.y);
+            rt.offsetMin = new Vector2(rt.offsetMin.x * scale, rt.offsetMin.y);
+            rt.offsetMax = new Vector2(rt.offsetMax.x * scale, rt.offsetMax.y);
+        }
+        else if (Mathf.Approximately(rt.anchorMin.x, rt.anchorMax.x) && rt.anchorMin.x > maxRightAnchor * 0.5f)
+        {
+            rt.anchorMin = new Vector2(rt.anchorMin.x * maxRightAnchor, rt.anchorMin.y);
+            rt.anchorMax = new Vector2(rt.anchorMax.x * maxRightAnchor, rt.anchorMax.y);
+        }
     }
 }

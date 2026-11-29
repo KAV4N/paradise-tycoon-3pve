@@ -8,10 +8,12 @@ public sealed class ResortValueSystem
     [Header("Resort Value from staff")]
     [Min(0)] public int workerHireGain;
     [Min(0)] public int managerHireGain;
+    [Min(0)] public int specialistHireGain;
 
     [Header("Optional Resort Value UI")]
     public TMP_Text workerHireGainLabel;
     public TMP_Text managerHireGainLabel;
+    public TMP_Text specialistHireGainLabel;
     public TMP_Text reviewGainLabel;
 
     public int UnlockGain(BuildingSystem.Building building)
@@ -43,6 +45,7 @@ public sealed class ResortValueSystem
         SetText(totalLabel, total.ToString());
         SetText(workerHireGainLabel, GainLine("Resort Value gain", workerHireGain));
         SetText(managerHireGainLabel, GainLine("Resort Value gain", managerHireGain));
+        SetText(specialistHireGainLabel, GainLine("Resort Value gain", specialistHireGain));
     }
 
     public void ClearReviewLabel()
