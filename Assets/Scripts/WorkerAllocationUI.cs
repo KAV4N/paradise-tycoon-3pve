@@ -46,6 +46,7 @@ public sealed class WorkerAllocationUI : MonoBehaviour
     private readonly List<WorkerAllocationRow> rows = new List<WorkerAllocationRow>();
     private RectTransform specialistContainer;
     private BuildingSystem.Building source;
+    private BuildingSystem.Building requestedDestination;
     private BuildingSystem.Building lastFrom, lastTo;
     private float feedbackUntil;
     private bool moving;
@@ -131,6 +132,7 @@ public sealed class WorkerAllocationUI : MonoBehaviour
     // Called by the HUD button (null) or by a building tap during a wave (that building is preselected).
     public void Open(BuildingSystem.Building preselected)
     {
+        requestedDestination = null;
         EnsureMobileLayout();
         feedbackUntil = 0;
         lastFrom = lastTo = null;
@@ -141,8 +143,17 @@ public sealed class WorkerAllocationUI : MonoBehaviour
         if (scrollRect != null) scrollRect.verticalNormalizedPosition = 1f;
     }
 
+    public void OpenForTarget(BuildingSystem.Building target)
+    {
+        if (target == null || !buildingSystem.HasFreeWorkerSlot(target)) return;
+        Open(null);
+        requestedDestination = target;
+        Rebuild();
+    }
+
     public void Close()
     {
+        requestedDestination = null;
         source = null;
         SetCanvasVisible(false);
     }
@@ -165,6 +176,13 @@ public sealed class WorkerAllocationUI : MonoBehaviour
 
     private void OnRowClicked(BuildingSystem.Building b)
     {
+        if (requestedDestination != null)
+        {
+            if (b == requestedDestination || buildingSystem.GetWorkerCount(b) <= 0) return;
+            source = b;
+            b = requestedDestination;
+            requestedDestination = null;
+        }
         feedbackUntil = 0;
         lastFrom = lastTo = null;
 
@@ -240,6 +258,7 @@ public sealed class WorkerAllocationUI : MonoBehaviour
         if (hintText != null)
             hintText.text = lastFrom != null && lastTo != null
                 ? $"Worker moved: {lastFrom.displayName} -> {lastTo.displayName}"
+                : requestedDestination != null ? $"Move Worker to {requestedDestination.displayName}: select a source building."
                 : source == null ? string.Empty : string.Format(moveHint, source.displayName);
 
         LayoutRebuilder.ForceRebuildLayoutImmediate(rowContainer);
@@ -263,6 +282,7 @@ public sealed class WorkerAllocationUI : MonoBehaviour
         if (row.actionText != null)
         {
             row.actionText.text =
+                requestedDestination != null ? (b == requestedDestination ? "TARGET" : workers > 0 ? "MOVE WORKER" : "NO WORKER") :
                 isSource ? "CANCEL MOVE" :
                 canReceive ? "MOVE HERE" :
                 canSwapSource ? "FULL - PICK" :

@@ -24,6 +24,11 @@ public sealed class WaveServicesComponent : MonoBehaviour
     public bool HasService(NeedType need) => runtime != null && runtime.TryGetRates(need, out _, out _);
     public bool IsBoosted(NeedType need) => boostRemaining.ContainsKey(need);
     public float BoostTimeLeft(NeedType need) => boostRemaining.TryGetValue(need, out float left) ? left : 0f;
+    public event Action<double> BeforeTick;
+    public double ArrivalSeconds => runtime?.Definition.ArrivalSeconds ?? 0;
+    public bool ScheduleRush(NeedType need, int units, double start, double duration) =>
+        runtime != null && runtime.ScheduleRush(need, units, start, duration);
+
     public event Action<NeedType, bool> BoostChanged; // need, isActive
 
     public bool IsConfigured => buildings != null;
@@ -65,6 +70,7 @@ public sealed class WaveServicesComponent : MonoBehaviour
 
     public void Tick(double seconds)
     {
+        BeforeTick?.Invoke(seconds);
         runtime?.Tick(seconds);
         TickBoosts((float)seconds);
     }
