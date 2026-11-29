@@ -7,7 +7,9 @@ public class ServiceQueue
     protected virtual bool TrackWaitingTime => true;
     private const double Epsilon = 1e-9;
     private readonly NeedType type;
-    private readonly int total;
+    private readonly int baseTotal;
+    private int total, baseArrived, extraArrived;
+    private readonly List<double> extraArrivals = new List<double>();
     private readonly double arrivalSeconds;
     private readonly double serviceSeconds;
     private readonly double[] seats;
@@ -18,7 +20,21 @@ public class ServiceQueue
     private double multiplier = 1;
     public bool IsComplete => elapsed >= arrivalSeconds && completed == total;
     public double FillRate => seats.Length * multiplier / serviceSeconds;
-    public double ArrivalRate => elapsed < arrivalSeconds ? total / arrivalSeconds : 0;
+    private double rushStart, rushEnd;
+    private int rushUnits;
+    public double ArrivalRate => (elapsed < arrivalSeconds ? baseTotal / arrivalSeconds : 0) +
+        (elapsed >= rushStart && elapsed < rushEnd ? rushUnits / (rushEnd - rushStart) : 0);
+
+    // Adds a separate arrival stream; the original demand's timestamps never change.
+    public void ScheduleRush(int units, double start, double duration)
+    {
+        Positive(duration);
+        if (units < 1 || double.IsNaN(start) || double.IsInfinity(start) || start < elapsed || extraArrivals.Count != 0)
+            throw new ArgumentOutOfRangeException(nameof(start));
+        checked { total += units; }
+        rushStart = start; rushEnd = start + duration; rushUnits = units;
+        for (int i = 1; i <= units; i++) extraArrivals.Add(start + duration * i / units);
+    }
     public double SpeedMultiplier
     {
         get => multiplier;
@@ -32,11 +48,13 @@ public class ServiceQueue
     {
         if (!type.IsWaveNeed() || demand < 0 || capacity < 1) throw new ArgumentOutOfRangeException(nameof(demand));
         Positive(serviceSeconds); Positive(arrivalSeconds);
-        this.type = type; total = demand; this.serviceSeconds = serviceSeconds; this.arrivalSeconds = arrivalSeconds;
+        this.type = type; baseTotal = total = demand; this.serviceSeconds = serviceSeconds; this.arrivalSeconds = arrivalSeconds;
         seats = new double[capacity];
         for (int i = 0; i < capacity; i++) seats[i] = -1;
     }
-    private double NextArrival => arrived < total ? arrivalSeconds * ((arrived + 1.0) / total) : double.PositiveInfinity;
+    private double NextBaseArrival => baseArrived < baseTotal ? arrivalSeconds * ((baseArrived + 1.0) / baseTotal) : double.PositiveInfinity;
+    private double NextExtraArrival => extraArrived < extraArrivals.Count ? extraArrivals[extraArrived] : double.PositiveInfinity;
+    private double NextArrival => Math.Min(NextBaseArrival, NextExtraArrival);
     public void Tick(double seconds)
     {
         if (seconds < 0 || double.IsNaN(seconds) || double.IsInfinity(seconds) || double.IsInfinity(elapsed + seconds))
@@ -55,6 +73,7 @@ public class ServiceQueue
             while (arrived < total && NextArrival <= elapsed + Epsilon)
             {
                 waiting.Enqueue(NextArrival);
+                if (NextBaseArrival <= NextExtraArrival) baseArrived++; else extraArrived++;
                 arrived++;
             }
             for (int i = 0; i < seats.Length && waiting.Count > 0; i++)

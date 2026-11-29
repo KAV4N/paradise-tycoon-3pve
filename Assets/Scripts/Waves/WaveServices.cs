@@ -34,6 +34,12 @@ public sealed class WaveServices
         foreach (var service in services.Values) service.Tick(seconds);
         Elapsed += seconds;
     }
+    public bool ScheduleRush(NeedType need, int units, double start, double duration)
+    {
+        if (!services.TryGetValue(need, out var service)) return false;
+        service.ScheduleRush(units, start, duration);
+        return true;
+    }
     public void SetSpeedMultiplier(NeedType need, double multiplier)
     {
         ServiceQueue.Positive(multiplier);
