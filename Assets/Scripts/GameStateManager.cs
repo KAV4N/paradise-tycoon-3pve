@@ -17,6 +17,7 @@ public class GameStateManager : MonoBehaviour
     [SerializeField] private ShipController ship; // SHIP: optional, drag the ShipController object here
     [Header("Wave results")]
     [SerializeField] private WaveRewardsComponent waveRewards;
+    [SerializeField] private NeedStatusMonitor needStatusMonitor;
     [Header("Wave complete (S4) and recommended investment (S5)")]
     [SerializeField] private WaveCompleteUI waveCompleteUI;
     [SerializeField] private UpgradeRecommendationUI upgradeUI;
@@ -182,7 +183,8 @@ public class GameStateManager : MonoBehaviour
             if (completedRewardsClaimed) return;
             // Mark before wallet callbacks: repeated/reentrant clicks cannot pay twice.
             completedRewardsClaimed = true;
-            buildings.AddRewards(completedResult.Coins, 0, completedResult.Reputation, 0);
+            buildings.AddRewards(completedResult.Coins, completedResult.Materials, completedResult.Reputation,
+                completedResult.ResortValue);
         }
         allComplete = waveNumber >= waveModel.Count;
         if (!allComplete) waveNumber++;
@@ -248,6 +250,7 @@ public class GameStateManager : MonoBehaviour
         try
         {
             var result = waveRewards.Prepare(snapshot);
+            waveRewards.AddBreakdown(result, snapshot, needStatusMonitor);
             completedResult = result;       // shown on S4
             completedSnapshot = snapshot;   // used by the S5 recommendation
             if (lastEnergyRewardedWave == result.WaveNumber) return;
