@@ -44,6 +44,32 @@ public sealed class WaveRewardsComponent : MonoBehaviour
         return Last;
     }
 
+    // Keeps S4's explanation independent from the UI. "Needs improvement" follows
+    // the longest measured bottleneck; lowest satisfaction is the safe fallback.
+    public void AddBreakdown(WaveResult result, WaveSnapshot completed, NeedStatusMonitor monitor)
+    {
+        if (result == null || completed == null) return;
+        NeedType best = NeedType.None, worst = NeedType.None;
+        double bestScore = double.MinValue, worstScore = double.MaxValue;
+        foreach (var need in completed.Needs)
+        {
+            if (need.Total <= 0 || !need.Type.IsWaveNeed()) continue;
+            double score = rating.NeedSatisfaction(need);
+            if (score > bestScore) { best = need.Type; bestScore = score; }
+            if (score < worstScore) { worst = need.Type; worstScore = score; }
+        }
+
+        double bottleneckSeconds = 0;
+        if (monitor != null && monitor.TryGetLongestBottleneck(out NeedType bottleneckNeed, out double duration))
+        {
+            worst = bottleneckNeed;
+            bottleneckSeconds = duration;
+            foreach (var need in completed.Needs)
+                if (need.Type == worst) { worstScore = rating.NeedSatisfaction(need); break; }
+        }
+        result.SetBreakdown(best, bestScore, worst, worstScore, bottleneckSeconds);
+    }
+
     private static void LogResult(WaveResult result)
     {
         Debug.Log($"[Wave {result.WaveNumber}] RESULT\n" +

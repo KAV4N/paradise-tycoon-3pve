@@ -112,16 +112,27 @@ public sealed class WaveRewardRules
     // Build document 4.8: per served need unit; 1-5 stars, then Perfect.
     public int coinsPerUnit = 16;
     public double[] coinsRatingMultipliers = { 0.4, 0.6, 0.8, 1.0, 1.2, 1.3 };
-    // TODO (Materials task): materials roll for 4+ stars.
+    // MVP tuning. The documents require Materials from 4 stars and above, but leave
+    // the quantities open. The final entry is the Perfect Stay tier.
+    public int[] materialsByRating = { 0, 0, 0, 1, 2, 3 };
+    // Resort Value grows from wave ratings and is never spent. Kept as tuning data,
+    // so later economy balancing does not change the result UI contract.
+    public int[] resortValueByRating = { 1, 2, 3, 4, 5, 6 };
     public void Validate()
     {
         if (energyPerCompletedWave < 1)
             throw new ArgumentOutOfRangeException(nameof(energyPerCompletedWave), "Completed waves must award positive Energy.");
         if (coinsPerUnit < 1 || coinsRatingMultipliers == null || coinsRatingMultipliers.Length != 6)
             throw new ArgumentException("Configure Coins per unit and six rating multipliers (1-5 stars, Perfect).");
+        if (materialsByRating == null || materialsByRating.Length != 6 || resortValueByRating == null || resortValueByRating.Length != 6)
+            throw new ArgumentException("Configure six Materials and Resort Value reward tiers (1-5 stars, Perfect).");
         foreach (double multiplier in coinsRatingMultipliers)
             if (double.IsNaN(multiplier) || double.IsInfinity(multiplier) || multiplier <= 0)
                 throw new ArgumentException("Coins multipliers must be finite and positive.");
+        foreach (int amount in materialsByRating)
+            if (amount < 0) throw new ArgumentOutOfRangeException(nameof(materialsByRating));
+        foreach (int amount in resortValueByRating)
+            if (amount < 0) throw new ArgumentOutOfRangeException(nameof(resortValueByRating));
     }
 
     public int CalculateCoins(int units, int stars, bool perfect)
@@ -133,14 +144,23 @@ public sealed class WaveRewardRules
         return (int)Math.Min(int.MaxValue, Math.Round(amount, MidpointRounding.AwayFromZero));
     }
 
+    public int RatingTier(int stars, bool perfect)
+    {
+        if (stars < 0 || stars > 5) throw new ArgumentOutOfRangeException(nameof(stars));
+        return perfect ? 5 : Math.Max(1, stars) - 1;
+    }
+
     public WaveResult Create(WaveSnapshot snapshot, WaveRatingRules rating)
     {
         Validate();
         if (rating == null) throw new ArgumentNullException(nameof(rating));
         double satisfaction = rating.Evaluate(snapshot);
         int stars = rating.Stars(satisfaction);
-        return new WaveResult(snapshot.Number, snapshot.Customers, satisfaction, stars, energyPerCompletedWave, 0,
-            CalculateCoins(snapshot.Completed, stars, satisfaction >= 100), Math.Max(1, stars));
+        bool perfect = satisfaction >= 100;
+        int tier = RatingTier(stars, perfect);
+        return new WaveResult(snapshot.Number, snapshot.Customers, satisfaction, stars, energyPerCompletedWave,
+            materialsByRating[tier], CalculateCoins(snapshot.Completed, stars, perfect), Math.Max(1, stars),
+            resortValueByRating[tier]);
     }
 }
 
@@ -155,12 +175,30 @@ public sealed class WaveResult
     public int Materials { get; }  
     public int Coins { get; }
     public int Reputation { get; }
+    public int ResortValue { get; }
+    public NeedType BestNeed { get; private set; }
+    public NeedType ImprovementNeed { get; private set; }
+    public double BestNeedSatisfaction { get; private set; }
+    public double ImprovementNeedSatisfaction { get; private set; }
+    public double ImprovementBottleneckSeconds { get; private set; }
+    public bool HasBreakdown => BestNeed.IsWaveNeed() || ImprovementNeed.IsWaveNeed();
     public bool Perfect => Satisfaction >= 100;
     internal WaveResult(int number, int customers, double satisfaction, int stars, int energy, int materials,
-        int coins, int reputation)
+        int coins, int reputation, int resortValue)
     {
         WaveNumber = number; Customers = customers; Satisfaction = satisfaction;
         Stars = stars; Energy = energy; Materials = materials;
         Coins = coins; Reputation = reputation;
+        ResortValue = resortValue;
+    }
+
+    internal void SetBreakdown(NeedType bestNeed, double bestSatisfaction, NeedType improvementNeed,
+        double improvementSatisfaction, double bottleneckSeconds)
+    {
+        BestNeed = bestNeed;
+        BestNeedSatisfaction = bestSatisfaction;
+        ImprovementNeed = improvementNeed;
+        ImprovementNeedSatisfaction = improvementSatisfaction;
+        ImprovementBottleneckSeconds = Math.Max(0, bottleneckSeconds);
     }
 }
