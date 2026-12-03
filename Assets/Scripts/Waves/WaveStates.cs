@@ -23,5 +23,15 @@ public sealed class WaveStates
         Changed?.Invoke(State);
         return true;
     }
+    public GameState PausedFrom => pausedFrom;
+
+    // Save system only: puts a freshly started game into a paused wave without going through the normal flow.
+    public void RestorePaused()
+    {
+        pausedFrom = GameState.WAVE_ACTIVE;
+        State = GameState.WAVE_PAUSED;
+        Changed?.Invoke(State);
+    }
+
     public bool Resume() => State == GameState.WAVE_PAUSED && TryEnter(pausedFrom);
 }

@@ -1,5 +1,20 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
+
+// Serializable copy of a running queue (used by the save system).
+[Serializable]
+public sealed class ServiceQueueState
+{
+    public int type;
+    public int total, baseArrived, extraArrived, arrived, inService, completed;
+    public double elapsed, multiplier, rushStart, rushEnd;
+    public int rushUnits;
+    public double[] extraArrivals = new double[0];
+    public double[] seats = new double[0];
+    public double[] waiting = new double[0];
+    public double[] waits = new double[0];
+}
 
 // uniform arrivals, FIFO waiting and independent occupied seats.
 public class ServiceQueue
@@ -84,6 +99,39 @@ public class ServiceQueue
                     seats[i] = 0; inService++;
                 }
         }
+    }
+
+    public ServiceQueueState Capture() => new ServiceQueueState
+    {
+        type = (int)type, total = total, baseArrived = baseArrived, extraArrived = extraArrived,
+        arrived = arrived, inService = inService, completed = completed,
+        elapsed = elapsed, multiplier = multiplier,
+        rushStart = rushStart, rushEnd = rushEnd, rushUnits = rushUnits,
+        extraArrivals = extraArrivals.ToArray(), seats = (double[])seats.Clone(),
+        waiting = waiting.ToArray(), waits = waits.ToArray()
+    };
+
+    // Returns false (and changes nothing) when the saved data does not fit this queue,
+    // e.g. the building capacity changed since the save.
+    public bool Restore(ServiceQueueState s)
+    {
+        if (s == null || s.type != (int)type || s.seats == null || s.seats.Length != seats.Length ||
+            s.total < baseTotal || s.multiplier <= 0 || double.IsNaN(s.multiplier) ||
+            s.arrived < 0 || s.completed < 0 || s.inService < 0 ||
+            s.baseArrived < 0 || s.baseArrived > baseTotal ||
+            s.extraArrivals == null || s.extraArrived < 0 || s.extraArrived > s.extraArrivals.Length)
+            return false;
+
+        total = s.total; baseArrived = s.baseArrived; extraArrived = s.extraArrived;
+        arrived = s.arrived; inService = s.inService; completed = s.completed;
+        elapsed = s.elapsed; multiplier = s.multiplier;
+        rushStart = s.rushStart; rushEnd = s.rushEnd; rushUnits = s.rushUnits;
+
+        extraArrivals.Clear(); extraArrivals.AddRange(s.extraArrivals);
+        Array.Copy(s.seats, seats, seats.Length);
+        waiting.Clear(); foreach (double w in s.waiting ?? new double[0]) waiting.Enqueue(w);
+        waits.Clear(); waits.AddRange(s.waits ?? new double[0]);
+        return true;
     }
 
     public NeedSnapshot Snapshot()
