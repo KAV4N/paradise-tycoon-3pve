@@ -37,6 +37,16 @@ public class GameStateManager : MonoBehaviour
     private bool applicationPaused, focusLost, automaticallyPaused;
     public GameState State => states != null ? states.State : GameState.AWAITING_WAVE;
     public int WaveNumber => waveNumber;
+    public bool AllWavesComplete => allComplete;
+    public bool IsReady => ready;
+    public int LastEnergyRewardedWave => lastEnergyRewardedWave;
+    public bool CanSave => ready;
+    public bool IsWaveIncoming => State == GameState.WAVE_INCOMING ||
+        (State == GameState.WAVE_PAUSED && states.PausedFrom == GameState.WAVE_INCOMING);
+    // True while a wave is running, paused or showing its result (anything that has wave progress to save).
+    public bool IsWaveInProgress =>
+        State == GameState.WAVE_ACTIVE || State == GameState.WAVE_RESOLVING || State == GameState.WAVE_COMPLETE ||
+        (State == GameState.WAVE_PAUSED && states.PausedFrom != GameState.WAVE_INCOMING);
     public WaveSnapshot CurrentSnapshot { get; private set; }
     public event Action<GameState> StateChanged;
     public event Action<WaveSnapshot> ProgressChanged;
@@ -73,6 +83,64 @@ public class GameStateManager : MonoBehaviour
         upgradeUI.LaterRequested += FinishUpgrade;
         ApplyState(State);
         RefreshForecast();
+    }
+
+    // ---- save system ----
+
+    // Snapshot of the running wave (queues, timers, boosts). Null when no wave has progress yet
+    // (between waves, or the ship is still arriving: that wave simply starts again).
+    public WaveRuntimeSave CaptureWave()
+    {
+        if (!ready || !IsWaveInProgress || !services.HasWave) return null;
+        var queues = services.CaptureWave();
+        if (queues == null) return null;
+        return new WaveRuntimeSave { services = queues, boosts = services.CaptureBoosts() };
+    }
+
+    // Loaded between waves.
+    public void RestoreWaveProgress(int savedWaveNumber, bool savedAllComplete, int savedLastEnergyWave)
+    {
+        if (!ready || (State != GameState.AWAITING_WAVE && State != GameState.UPGRADE)) return;
+        waveNumber = Mathf.Clamp(savedWaveNumber, 1, Mathf.Max(1, waveModel.Count));
+        allComplete = savedAllComplete;
+        lastEnergyRewardedWave = savedLastEnergyWave;
+        pendingOffer = null; pendingReason = "";
+        states.TryEnter(GameState.AWAITING_WAVE);
+        ApplyState(State);
+        RefreshForecast();
+    }
+
+    // Keep the wave paused until the save system finishes restoring its other state.
+    public bool RestoreWave(int savedWaveNumber, int savedLastEnergyWave, WaveRuntimeSave save)
+    {
+        if (!ready || State != GameState.AWAITING_WAVE || save == null) return false;
+        try
+        {
+            var definition = waveModel.Get(savedWaveNumber);
+            if (!services.RestoreWave(definition, save.services, save.boosts)) return false;
+        }
+        catch (ArgumentException) { return false; }
+
+        waveNumber = savedWaveNumber;
+        allComplete = false;
+        lastEnergyRewardedWave = savedLastEnergyWave;
+        completedResult = null; completedSnapshot = null;
+        completedRewardsClaimed = false;
+        pendingOffer = null; pendingReason = "";
+        buildings.Close();
+        waveUI.SetCustomerFeedback(null, null);
+
+        Publish(true);
+        if (ship != null) ship.PlaceAtDock(CurrentSnapshot.ArrivalsClosed);
+        automaticallyPaused = false;
+        states.RestorePaused(); // -> ApplyState(WAVE_PAUSED)
+        return true;
+    }
+
+    internal void ResumeRestoredWave()
+    {
+        automaticallyPaused = true;
+        CheckApplicationPause();
     }
 
     public void StartWave()
@@ -310,4 +378,11 @@ public class GameStateManager : MonoBehaviour
         if (waveCompleteUI != null) waveCompleteUI.ContinueRequested -= ContinueFromWaveComplete;
         if (upgradeUI != null) { upgradeUI.UpgradeNowRequested -= UpgradeNow; upgradeUI.LaterRequested -= FinishUpgrade; }
     }
+}
+
+[Serializable]
+public sealed class WaveRuntimeSave
+{
+    public WaveServicesState services;
+    public System.Collections.Generic.List<BoostState> boosts = new System.Collections.Generic.List<BoostState>();
 }

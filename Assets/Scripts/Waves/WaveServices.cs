@@ -1,6 +1,13 @@
 using System;
 using System.Collections.Generic;
 
+[Serializable]
+public sealed class WaveServicesState
+{
+    public double elapsed;
+    public List<ServiceQueueState> queues = new List<ServiceQueueState>();
+}
+
 public sealed class WaveServices
 {
     public WaveDefinition Definition { get; }
@@ -53,6 +60,27 @@ public sealed class WaveServices
         arrivalRate = service.ArrivalRate;
         return true;
     }
+    public WaveServicesState Capture()
+    {
+        var state = new WaveServicesState { elapsed = Elapsed };
+        foreach (var service in services.Values) state.queues.Add(service.Capture());
+        return state;
+    }
+
+    // All-or-nothing: if any queue does not match, nothing is restored.
+    public bool Restore(WaveServicesState state)
+    {
+        if (state == null || state.queues == null || state.queues.Count != services.Count || state.elapsed < 0) return false;
+        foreach (var saved in state.queues)
+            if (!services.ContainsKey((NeedType)saved.type)) return false;
+
+        foreach (var saved in state.queues)
+            if (!services[(NeedType)saved.type].Restore(saved)) return false;
+
+        Elapsed = state.elapsed;
+        return true;
+    }
+
     public WaveSnapshot Snapshot()
     {
         var needs = new List<NeedSnapshot>();

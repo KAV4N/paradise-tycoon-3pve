@@ -13,4 +13,6 @@ public sealed class WaveStatesComponent : MonoBehaviour
     }
     public bool TryEnter(GameState next, bool servicesFinished = false) => runtime.TryEnter(next, servicesFinished);
     public bool Resume() => runtime.Resume();
+    public GameState PausedFrom => runtime.PausedFrom;
+    public void RestorePaused() => runtime.RestorePaused();
 }

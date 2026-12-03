@@ -11,8 +11,8 @@ public class ShipController : MonoBehaviour
 
     [Header("Coordinates (world space)")]
     [SerializeField] private Vector2 spawnPosition = new Vector2(-10f, 0f); // where the ship appears
-    [SerializeField] private Vector2 dockPosition  = new Vector2(0f, 0f);   // where customers get out
-    [SerializeField] private Vector2 exitPosition  = new Vector2(10f, 0f);  // where the ship leaves to
+    [SerializeField] private Vector2 dockPosition = new Vector2(0f, 0f);   // where customers get out
+    [SerializeField] private Vector2 exitPosition = new Vector2(10f, 0f);  // where the ship leaves to
 
     [Header("Rotation (degrees, updates live in Play mode)")]
     [SerializeField, Range(-180f, 180f)] private float arriveRotation = 90f; // sailing spawn -> dock
@@ -42,8 +42,8 @@ public class ShipController : MonoBehaviour
     public void SetPaused(bool value) => paused = value;
 
     private Vector3 SpawnPos => new Vector3(spawnPosition.x, spawnPosition.y, 0f);
-    private Vector3 DockPos  => new Vector3(dockPosition.x, dockPosition.y, 0f);
-    private Vector3 ExitPos  => new Vector3(exitPosition.x, exitPosition.y, 0f);
+    private Vector3 DockPos => new Vector3(dockPosition.x, dockPosition.y, 0f);
+    private Vector3 ExitPos => new Vector3(exitPosition.x, exitPosition.y, 0f);
     private Quaternion CurrentRotation => Quaternion.Euler(0f, 0f, leaving ? exitRotation : arriveRotation);
 
     private void CreateShip()
@@ -81,6 +81,20 @@ public class ShipController : MonoBehaviour
         leaving = false;
         target = DockPos;
         moving = true;
+    }
+
+    // Save system: put the ship straight at the dock (wave restored in progress).
+    public void PlaceAtDock(bool empty)
+    {
+        if (ship == null) CreateShip();
+        if (ship == null) return;
+
+        ship.position = DockPos;
+        ship.gameObject.SetActive(true);
+        ShowSprite(empty ? emptySprite : fullSprite);
+        HasArrived = true;
+        leaving = false;
+        moving = false;
     }
 
     // All customers are out of the ship: switch to the empty sprite.
@@ -136,9 +150,9 @@ public class ShipController : MonoBehaviour
 
     private void OnDrawGizmos()
     {
-        Gizmos.color = Color.green;  Gizmos.DrawWireSphere(SpawnPos, 0.5f);
-        Gizmos.color = Color.red;    Gizmos.DrawWireSphere(DockPos, 0.5f);
-        Gizmos.color = Color.blue;   Gizmos.DrawWireSphere(ExitPos, 0.5f);
+        Gizmos.color = Color.green; Gizmos.DrawWireSphere(SpawnPos, 0.5f);
+        Gizmos.color = Color.red; Gizmos.DrawWireSphere(DockPos, 0.5f);
+        Gizmos.color = Color.blue; Gizmos.DrawWireSphere(ExitPos, 0.5f);
         Gizmos.color = Color.yellow;
         Gizmos.DrawLine(SpawnPos, DockPos);
         Gizmos.DrawLine(DockPos, ExitPos);

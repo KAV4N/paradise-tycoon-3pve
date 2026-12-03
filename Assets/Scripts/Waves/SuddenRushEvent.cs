@@ -1,6 +1,14 @@
+using System;
 using UnityEngine;
 using UnityEngine.UI;
 using TMPro;
+
+[Serializable]
+public sealed class SuddenRushState
+{
+    public bool triggered, dismissed;
+    public string targetId = "";
+}
 
 // One optional event per configured wave. Scene-authored prompt; no runtime UI construction.
 public sealed class SuddenRushEvent : MonoBehaviour
@@ -20,6 +28,23 @@ public sealed class SuddenRushEvent : MonoBehaviour
     [SerializeField] private Button moveButton, boostButton, ignoreButton;
     private bool triggered, dismissed;
     private BuildingSystem.Building target;
+
+    // ---- save system ----
+    public SuddenRushState Capture() => new SuddenRushState
+    {
+        triggered = triggered, dismissed = dismissed, targetId = target != null ? target.id : ""
+    };
+
+    public void Restore(SuddenRushState state)
+    {
+        triggered = dismissed = false; target = null;
+        if (state != null)
+        {
+            triggered = state.triggered; dismissed = state.dismissed;
+            if (!string.IsNullOrEmpty(state.targetId) && buildings != null) target = buildings.Find(state.targetId);
+        }
+        Refresh();
+    }
 
     private void Awake() { if (prompt != null) prompt.SetActive(false); }
     private void OnEnable()

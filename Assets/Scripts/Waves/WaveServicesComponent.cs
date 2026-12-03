@@ -2,6 +2,9 @@ using System;
 using System.Collections.Generic;
 using UnityEngine;
 
+[Serializable]
+public sealed class BoostState { public int need; public float remaining; }
+
 [AddComponentMenu("Waves/Wave Services")]
 public sealed class WaveServicesComponent : MonoBehaviour
 {
@@ -64,6 +67,35 @@ public sealed class WaveServicesComponent : MonoBehaviour
         runtime = Create(definition);
         boostRemaining.Clear();
         ApplyServiceMultipliers();
+    }
+
+    // ---- save system ----
+    public bool HasWave => runtime != null;
+
+    public WaveServicesState CaptureWave() => runtime?.Capture();
+
+    public List<BoostState> CaptureBoosts()
+    {
+        var list = new List<BoostState>();
+        foreach (var pair in boostRemaining) list.Add(new BoostState { need = (int)pair.Key, remaining = pair.Value });
+        return list;
+    }
+
+    // Rebuilds the wave from its definition and puts the saved queue state back on top.
+    public bool RestoreWave(WaveDefinition definition, WaveServicesState state, List<BoostState> boosts)
+    {
+        var restored = Create(definition);
+        if (!restored.Restore(state)) return false;
+
+        runtime = restored;
+        boostRemaining.Clear();
+        if (boosts != null)
+            foreach (var boost in boosts)
+                if (boost != null && boost.remaining > 0f && Enum.IsDefined(typeof(NeedType), boost.need) &&
+                    ((NeedType)boost.need).IsWaveNeed() && runtime.TryGetRates((NeedType)boost.need, out _, out _))
+                    boostRemaining[(NeedType)boost.need] = boost.remaining;
+        ApplyServiceMultipliers();
+        return true;
     }
 
     public WaveSnapshot Forecast(WaveDefinition definition) => Create(definition).Snapshot();
