@@ -68,6 +68,10 @@ public sealed class WaveSnapshot
         Number = definition.Number; Customers = definition.Customers; Elapsed = elapsed;
         ArrivalsClosed = elapsed >= definition.ArrivalSeconds;
         Needs = needs.AsReadOnly();
-        foreach (var need in needs) { Total += need.Total; Completed += need.Completed; }
+        foreach (var need in needs)
+        {
+            Total += need.Total; Completed += need.Completed;
+            if (need.Arrived < need.Total) ArrivalsClosed = false;
+        }
     }
 }

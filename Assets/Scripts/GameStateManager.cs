@@ -17,6 +17,7 @@ public class GameStateManager : MonoBehaviour
     [SerializeField] private ShipController ship; // SHIP: optional, drag the ShipController object here
     [Header("Wave results")]
     [SerializeField] private WaveRewardsComponent waveRewards;
+    [SerializeField] private NeedStatusMonitor needStatusMonitor;
     [Header("Wave complete (S4) and recommended investment (S5)")]
     [SerializeField] private WaveCompleteUI waveCompleteUI;
     [SerializeField] private UpgradeRecommendationUI upgradeUI;
@@ -36,6 +37,16 @@ public class GameStateManager : MonoBehaviour
     private bool applicationPaused, focusLost, automaticallyPaused;
     public GameState State => states != null ? states.State : GameState.AWAITING_WAVE;
     public int WaveNumber => waveNumber;
+    public bool AllWavesComplete => allComplete;
+    public bool IsReady => ready;
+    public int LastEnergyRewardedWave => lastEnergyRewardedWave;
+    public bool CanSave => ready;
+    public bool IsWaveIncoming => State == GameState.WAVE_INCOMING ||
+        (State == GameState.WAVE_PAUSED && states.PausedFrom == GameState.WAVE_INCOMING);
+    // True while a wave is running, paused or showing its result (anything that has wave progress to save).
+    public bool IsWaveInProgress =>
+        State == GameState.WAVE_ACTIVE || State == GameState.WAVE_RESOLVING || State == GameState.WAVE_COMPLETE ||
+        (State == GameState.WAVE_PAUSED && states.PausedFrom != GameState.WAVE_INCOMING);
     public WaveSnapshot CurrentSnapshot { get; private set; }
     public event Action<GameState> StateChanged;
     public event Action<WaveSnapshot> ProgressChanged;
@@ -60,6 +71,8 @@ public class GameStateManager : MonoBehaviour
         try { waveRewards.ValidateConfiguration(); }
         catch (Exception exception) { Debug.LogError("Wave rewards: " + exception.Message, this); enabled = false; return; }
         ready = true;
+        buildings.BindBoostSource(services);
+        buildings.BoostRequested += OnBoostRequested;
         states.Changed += ApplyState;
         waveUI.StartWaveRequested += StartWave;
         waveUI.FlowActionRequested += FlowAction;
@@ -70,6 +83,64 @@ public class GameStateManager : MonoBehaviour
         upgradeUI.LaterRequested += FinishUpgrade;
         ApplyState(State);
         RefreshForecast();
+    }
+
+    // ---- save system ----
+
+    // Snapshot of the running wave (queues, timers, boosts). Null when no wave has progress yet
+    // (between waves, or the ship is still arriving: that wave simply starts again).
+    public WaveRuntimeSave CaptureWave()
+    {
+        if (!ready || !IsWaveInProgress || !services.HasWave) return null;
+        var queues = services.CaptureWave();
+        if (queues == null) return null;
+        return new WaveRuntimeSave { services = queues, boosts = services.CaptureBoosts() };
+    }
+
+    // Loaded between waves.
+    public void RestoreWaveProgress(int savedWaveNumber, bool savedAllComplete, int savedLastEnergyWave)
+    {
+        if (!ready || (State != GameState.AWAITING_WAVE && State != GameState.UPGRADE)) return;
+        waveNumber = Mathf.Clamp(savedWaveNumber, 1, Mathf.Max(1, waveModel.Count));
+        allComplete = savedAllComplete;
+        lastEnergyRewardedWave = savedLastEnergyWave;
+        pendingOffer = null; pendingReason = "";
+        states.TryEnter(GameState.AWAITING_WAVE);
+        ApplyState(State);
+        RefreshForecast();
+    }
+
+    // Keep the wave paused until the save system finishes restoring its other state.
+    public bool RestoreWave(int savedWaveNumber, int savedLastEnergyWave, WaveRuntimeSave save)
+    {
+        if (!ready || State != GameState.AWAITING_WAVE || save == null) return false;
+        try
+        {
+            var definition = waveModel.Get(savedWaveNumber);
+            if (!services.RestoreWave(definition, save.services, save.boosts)) return false;
+        }
+        catch (ArgumentException) { return false; }
+
+        waveNumber = savedWaveNumber;
+        allComplete = false;
+        lastEnergyRewardedWave = savedLastEnergyWave;
+        completedResult = null; completedSnapshot = null;
+        completedRewardsClaimed = false;
+        pendingOffer = null; pendingReason = "";
+        buildings.Close();
+        waveUI.SetCustomerFeedback(null, null);
+
+        Publish(true);
+        if (ship != null) ship.PlaceAtDock(CurrentSnapshot.ArrivalsClosed);
+        automaticallyPaused = false;
+        states.RestorePaused(); // -> ApplyState(WAVE_PAUSED)
+        return true;
+    }
+
+    internal void ResumeRestoredWave()
+    {
+        automaticallyPaused = true;
+        CheckApplicationPause();
     }
 
     public void StartWave()
@@ -152,6 +223,7 @@ public class GameStateManager : MonoBehaviour
         game_data.SetState(state);
         bool canUpgrade = state == GameState.AWAITING_WAVE || state == GameState.UPGRADE;
         buildings.SetWaveActive(!canUpgrade);
+        buildings.SetBoostAllowed(state == GameState.WAVE_ACTIVE);
         waveUI.ApplyGameState(state, waveNumber, allComplete);
         preparationUI.ApplyState(state, allComplete);
         if (ship != null) ship.SetPaused(state == GameState.WAVE_PAUSED); // SHIP: freeze ship while paused
@@ -179,7 +251,8 @@ public class GameStateManager : MonoBehaviour
             if (completedRewardsClaimed) return;
             // Mark before wallet callbacks: repeated/reentrant clicks cannot pay twice.
             completedRewardsClaimed = true;
-            buildings.AddRewards(completedResult.Coins, 0, completedResult.Reputation, 0);
+            buildings.AddRewards(completedResult.Coins, completedResult.Materials, completedResult.Reputation,
+                completedResult.ResortValue);
         }
         allComplete = waveNumber >= waveModel.Count;
         if (!allComplete) waveNumber++;
@@ -245,6 +318,7 @@ public class GameStateManager : MonoBehaviour
         try
         {
             var result = waveRewards.Prepare(snapshot);
+            waveRewards.AddBreakdown(result, snapshot, needStatusMonitor);
             completedResult = result;       // shown on S4
             completedSnapshot = snapshot;   // used by the S5 recommendation
             if (lastEnergyRewardedWave == result.WaveNumber) return;
@@ -263,6 +337,13 @@ public class GameStateManager : MonoBehaviour
             case GameState.WAVE_PAUSED: ResumeWave(); break;
         }
     }
+    // Energy boost pressed in the building panel. Only while guests are being served (not paused / incoming).
+    private void OnBoostRequested(BuildingSystem.Building building)
+    {
+        if (!ready || building == null || State != GameState.WAVE_ACTIVE) return;
+        services.TryActivateBoost(building.needType);
+    }
+
     // Integration point for future Worker/boost tasks; active work is never reset.
     public void SetServiceSpeed(NeedType need, double multiplier) { services?.SetSpeedMultiplier(need, multiplier); }
 
@@ -293,8 +374,15 @@ public class GameStateManager : MonoBehaviour
     {
         if (states != null) states.Changed -= ApplyState;
         if (waveUI != null) { waveUI.StartWaveRequested -= StartWave; waveUI.FlowActionRequested -= FlowAction; }
-        if (buildings != null) { buildings.OnChanged -= RefreshForecast; buildings.OnChanged -= RefreshUpgradeOffer; }
+        if (buildings != null) { buildings.OnChanged -= RefreshForecast; buildings.OnChanged -= RefreshUpgradeOffer; buildings.BoostRequested -= OnBoostRequested; }
         if (waveCompleteUI != null) waveCompleteUI.ContinueRequested -= ContinueFromWaveComplete;
         if (upgradeUI != null) { upgradeUI.UpgradeNowRequested -= UpgradeNow; upgradeUI.LaterRequested -= FinishUpgrade; }
     }
+}
+
+[Serializable]
+public sealed class WaveRuntimeSave
+{
+    public WaveServicesState services;
+    public System.Collections.Generic.List<BoostState> boosts = new System.Collections.Generic.List<BoostState>();
 }

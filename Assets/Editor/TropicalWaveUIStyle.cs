@@ -35,6 +35,10 @@ public static class TropicalWaveUIStyle
 
         var panel = Get<GameObject>(data, "sidePanel");
         Frame(panel.GetComponent<Image>(), panelArt);
+        // The tropical panel artwork is portrait-shaped. Preserving its aspect ratio
+        // made the artwork much narrower than the RectTransform while the need rows
+        // still used the full panel width.
+        panel.GetComponent<Image>().preserveAspect = false;
         var heading = Get<TMP_Text>(data, "waveStatusTitleText");
         Place(heading.rectTransform, new Vector2(0.5f, 1), new Vector2(0, -189), new Vector2(424, 60));
         Text(heading, 27, Gold, TextAlignmentOptions.Center);
@@ -133,7 +137,11 @@ public static class TropicalWaveUIStyle
     {
         var rect = (RectTransform)button.transform;
         Undo.RecordObject(rect, "Tropical panel arrow"); rect.sizeDelta = new Vector2(72, 144);
-        Frame(button.GetComponent<Image>(), bamboo);
+        var image = button.GetComponent<Image>();
+        Frame(image, bamboo);
+        // The bamboo asset itself is horizontal. Fill the tall button rect instead
+        // of preserving that asset ratio, so the panel arrow stays vertical.
+        image.preserveAspect = false;
         var text = button.GetComponentInChildren<TMP_Text>(true);
         if (text != null) { Text(text, 45, Gold, TextAlignmentOptions.Center); Stretch(text.rectTransform, 10, 10, 10, 10); text.text = direction; }
         Undo.RecordObject(button, "Tropical arrow states");

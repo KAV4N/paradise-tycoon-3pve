@@ -1,5 +1,20 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
+
+// Serializable copy of a running queue (used by the save system).
+[Serializable]
+public sealed class ServiceQueueState
+{
+    public int type;
+    public int total, baseArrived, extraArrived, arrived, inService, completed;
+    public double elapsed, multiplier, rushStart, rushEnd;
+    public int rushUnits;
+    public double[] extraArrivals = new double[0];
+    public double[] seats = new double[0];
+    public double[] waiting = new double[0];
+    public double[] waits = new double[0];
+}
 
 // uniform arrivals, FIFO waiting and independent occupied seats.
 public class ServiceQueue
@@ -7,7 +22,9 @@ public class ServiceQueue
     protected virtual bool TrackWaitingTime => true;
     private const double Epsilon = 1e-9;
     private readonly NeedType type;
-    private readonly int total;
+    private readonly int baseTotal;
+    private int total, baseArrived, extraArrived;
+    private readonly List<double> extraArrivals = new List<double>();
     private readonly double arrivalSeconds;
     private readonly double serviceSeconds;
     private readonly double[] seats;
@@ -18,7 +35,21 @@ public class ServiceQueue
     private double multiplier = 1;
     public bool IsComplete => elapsed >= arrivalSeconds && completed == total;
     public double FillRate => seats.Length * multiplier / serviceSeconds;
-    public double ArrivalRate => elapsed < arrivalSeconds ? total / arrivalSeconds : 0;
+    private double rushStart, rushEnd;
+    private int rushUnits;
+    public double ArrivalRate => (elapsed < arrivalSeconds ? baseTotal / arrivalSeconds : 0) +
+        (elapsed >= rushStart && elapsed < rushEnd ? rushUnits / (rushEnd - rushStart) : 0);
+
+    // Adds a separate arrival stream; the original demand's timestamps never change.
+    public void ScheduleRush(int units, double start, double duration)
+    {
+        Positive(duration);
+        if (units < 1 || double.IsNaN(start) || double.IsInfinity(start) || start < elapsed || extraArrivals.Count != 0)
+            throw new ArgumentOutOfRangeException(nameof(start));
+        checked { total += units; }
+        rushStart = start; rushEnd = start + duration; rushUnits = units;
+        for (int i = 1; i <= units; i++) extraArrivals.Add(start + duration * i / units);
+    }
     public double SpeedMultiplier
     {
         get => multiplier;
@@ -32,11 +63,13 @@ public class ServiceQueue
     {
         if (!type.IsWaveNeed() || demand < 0 || capacity < 1) throw new ArgumentOutOfRangeException(nameof(demand));
         Positive(serviceSeconds); Positive(arrivalSeconds);
-        this.type = type; total = demand; this.serviceSeconds = serviceSeconds; this.arrivalSeconds = arrivalSeconds;
+        this.type = type; baseTotal = total = demand; this.serviceSeconds = serviceSeconds; this.arrivalSeconds = arrivalSeconds;
         seats = new double[capacity];
         for (int i = 0; i < capacity; i++) seats[i] = -1;
     }
-    private double NextArrival => arrived < total ? arrivalSeconds * ((arrived + 1.0) / total) : double.PositiveInfinity;
+    private double NextBaseArrival => baseArrived < baseTotal ? arrivalSeconds * ((baseArrived + 1.0) / baseTotal) : double.PositiveInfinity;
+    private double NextExtraArrival => extraArrived < extraArrivals.Count ? extraArrivals[extraArrived] : double.PositiveInfinity;
+    private double NextArrival => Math.Min(NextBaseArrival, NextExtraArrival);
     public void Tick(double seconds)
     {
         if (seconds < 0 || double.IsNaN(seconds) || double.IsInfinity(seconds) || double.IsInfinity(elapsed + seconds))
@@ -55,6 +88,7 @@ public class ServiceQueue
             while (arrived < total && NextArrival <= elapsed + Epsilon)
             {
                 waiting.Enqueue(NextArrival);
+                if (NextBaseArrival <= NextExtraArrival) baseArrived++; else extraArrived++;
                 arrived++;
             }
             for (int i = 0; i < seats.Length && waiting.Count > 0; i++)
@@ -65,6 +99,39 @@ public class ServiceQueue
                     seats[i] = 0; inService++;
                 }
         }
+    }
+
+    public ServiceQueueState Capture() => new ServiceQueueState
+    {
+        type = (int)type, total = total, baseArrived = baseArrived, extraArrived = extraArrived,
+        arrived = arrived, inService = inService, completed = completed,
+        elapsed = elapsed, multiplier = multiplier,
+        rushStart = rushStart, rushEnd = rushEnd, rushUnits = rushUnits,
+        extraArrivals = extraArrivals.ToArray(), seats = (double[])seats.Clone(),
+        waiting = waiting.ToArray(), waits = waits.ToArray()
+    };
+
+    // Returns false (and changes nothing) when the saved data does not fit this queue,
+    // e.g. the building capacity changed since the save.
+    public bool Restore(ServiceQueueState s)
+    {
+        if (s == null || s.type != (int)type || s.seats == null || s.seats.Length != seats.Length ||
+            s.total < baseTotal || s.multiplier <= 0 || double.IsNaN(s.multiplier) ||
+            s.arrived < 0 || s.completed < 0 || s.inService < 0 ||
+            s.baseArrived < 0 || s.baseArrived > baseTotal ||
+            s.extraArrivals == null || s.extraArrived < 0 || s.extraArrived > s.extraArrivals.Length)
+            return false;
+
+        total = s.total; baseArrived = s.baseArrived; extraArrived = s.extraArrived;
+        arrived = s.arrived; inService = s.inService; completed = s.completed;
+        elapsed = s.elapsed; multiplier = s.multiplier;
+        rushStart = s.rushStart; rushEnd = s.rushEnd; rushUnits = s.rushUnits;
+
+        extraArrivals.Clear(); extraArrivals.AddRange(s.extraArrivals);
+        Array.Copy(s.seats, seats, seats.Length);
+        waiting.Clear(); foreach (double w in s.waiting ?? new double[0]) waiting.Enqueue(w);
+        waits.Clear(); waits.AddRange(s.waits ?? new double[0]);
+        return true;
     }
 
     public NeedSnapshot Snapshot()

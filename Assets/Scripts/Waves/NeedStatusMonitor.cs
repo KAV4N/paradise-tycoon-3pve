@@ -100,6 +100,7 @@ public sealed class NeedStatusMonitor : MonoBehaviour
     }
 
     private readonly Dictionary<NeedType, Observation> observations = new Dictionary<NeedType, Observation>();
+    private readonly Dictionary<NeedType, double> bottleneckSeconds = new Dictionary<NeedType, double>();
     private int waveNumber = -1;
     private double lastElapsed = -1;
 
@@ -120,6 +121,7 @@ public sealed class NeedStatusMonitor : MonoBehaviour
     public void ResetForWave()
     {
         observations.Clear();
+        bottleneckSeconds.Clear();
         waveNumber = -1;
         lastElapsed = -1;
     }
@@ -134,6 +136,13 @@ public sealed class NeedStatusMonitor : MonoBehaviour
         }
         // No wall-clock timers: repeated snapshots during pause cannot advance a trend.
         if (snapshot.Elapsed == lastElapsed) return;
+        if (lastElapsed >= 0)
+        {
+            double delta = Math.Max(0, snapshot.Elapsed - lastElapsed);
+            foreach (var pair in observations)
+                if (pair.Value.Status == NeedStatus.BOTTLENECK)
+                    bottleneckSeconds[pair.Key] = GetBottleneckSeconds(pair.Key) + delta;
+        }
         lastElapsed = snapshot.Elapsed;
 
         foreach (var need in snapshot.Needs)
@@ -176,6 +185,22 @@ public sealed class NeedStatusMonitor : MonoBehaviour
                 Change(need.Type, observation, NeedStatus.RECOVERING);
         }
     }
+
+    public bool TryGetLongestBottleneck(out NeedType need, out double seconds)
+    {
+        need = NeedType.None;
+        seconds = 0;
+        foreach (var pair in bottleneckSeconds)
+        {
+            if (pair.Value <= seconds) continue;
+            need = pair.Key;
+            seconds = pair.Value;
+        }
+        return need.IsWaveNeed();
+    }
+
+    private double GetBottleneckSeconds(NeedType need) =>
+        bottleneckSeconds.TryGetValue(need, out double seconds) ? seconds : 0;
 
     // Called AFTER a successful player intervention. Rates are units/s,
     // using the current service capacity and speed; arrivalRate is zero during drain.

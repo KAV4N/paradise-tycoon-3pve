@@ -24,6 +24,7 @@ public sealed class WaveCompleteUI : MonoBehaviour
     [SerializeField] private Color filledColor = Color.white;
     [SerializeField] private Color emptyColor = new Color(1f, 1f, 1f, 0.25f);
     [SerializeField] private TMP_Text ratingText;         // optional: "3 / 5"
+    [SerializeField] private GameObject perfectStayRoot;
 
     [Header("Results (value only, put the labels as static texts in the scene)")]
     [SerializeField] private TMP_Text guestsServedText;   // "12"
@@ -38,6 +39,15 @@ public sealed class WaveCompleteUI : MonoBehaviour
     [SerializeField] private TMP_Text materialsText;      // optional, "+2"
     [Tooltip("Optional. Hidden when the wave gave 0 Materials.")]
     [SerializeField] private GameObject materialsRow;
+    [SerializeField] private TMP_Text resortValueText;
+
+    [Header("Result breakdown (collapsible)")]
+    [SerializeField] private Button wentWellButton;
+    [SerializeField] private GameObject wentWellContent;
+    [SerializeField] private TMP_Text wentWellText;
+    [SerializeField] private Button improvementButton;
+    [SerializeField] private GameObject improvementContent;
+    [SerializeField] private TMP_Text improvementText;
 
     [Header("Continue")]
     [SerializeField] private Button continueButton;
@@ -46,6 +56,8 @@ public sealed class WaveCompleteUI : MonoBehaviour
 
     private bool bound;
     private UnityAction continueAction;
+    private UnityAction wentWellAction;
+    private UnityAction improvementAction;
 
     public bool IsConfigured
     {
@@ -55,7 +67,9 @@ public sealed class WaveCompleteUI : MonoBehaviour
             return root != null && continueButton != null && starImages != null && starImages.Length == 5 &&
                    Array.TrueForAll(starImages, s => s != null) &&
                    guestsServedText != null && satisfactionText != null && energyText != null &&
-                   coinsText != null && reputationText != null;
+                   coinsText != null && reputationText != null && resortValueText != null &&
+                   perfectStayRoot != null && wentWellButton != null && wentWellContent != null && wentWellText != null &&
+                   improvementButton != null && improvementContent != null && improvementText != null;
         }
     }
 
@@ -63,7 +77,10 @@ public sealed class WaveCompleteUI : MonoBehaviour
 
     private void OnDestroy()
     {
-        if (bound && continueButton != null) continueButton.onClick.RemoveListener(continueAction);
+        if (!bound) return;
+        if (continueButton != null) continueButton.onClick.RemoveListener(continueAction);
+        if (wentWellButton != null) wentWellButton.onClick.RemoveListener(wentWellAction);
+        if (improvementButton != null) improvementButton.onClick.RemoveListener(improvementAction);
     }
 
     // Safe to call from anywhere, even when this object was inactive during Awake.
@@ -78,6 +95,10 @@ public sealed class WaveCompleteUI : MonoBehaviour
             ContinueRequested?.Invoke();
         };
         continueButton.onClick.AddListener(continueAction);
+        wentWellAction = () => Toggle(wentWellContent);
+        improvementAction = () => Toggle(improvementContent);
+        if (wentWellButton != null) wentWellButton.onClick.AddListener(wentWellAction);
+        if (improvementButton != null) improvementButton.onClick.AddListener(improvementAction);
     }
 
     public void Show(WaveResult result)
@@ -98,6 +119,12 @@ public sealed class WaveCompleteUI : MonoBehaviour
         reputationText.text = $"+{result.Reputation}";
         if (materialsText != null) materialsText.text = $"+{result.Materials}";
         if (materialsRow != null) materialsRow.SetActive(result.Materials > 0);
+        resortValueText.text = $"+{result.ResortValue}";
+        perfectStayRoot.SetActive(result.Perfect);
+        wentWellText.text = FormatWentWell(result);
+        improvementText.text = FormatImprovement(result);
+        wentWellContent.SetActive(false);
+        improvementContent.SetActive(false);
         continueButton.interactable = true;
 
         root.SetActive(true);
@@ -118,5 +145,25 @@ public sealed class WaveCompleteUI : MonoBehaviour
             if (useSprites) starImages[i].sprite = filled ? starFilled : starEmpty;
             else starImages[i].color = filled ? filledColor : emptyColor;
         }
+    }
+
+    private static void Toggle(GameObject content)
+    {
+        if (content != null) content.SetActive(!content.activeSelf);
+    }
+
+    private static string FormatWentWell(WaveResult result)
+    {
+        if (!result.HasBreakdown || !result.BestNeed.IsWaveNeed()) return "Guests were served across the resort.";
+        return $"{result.BestNeed.GetDisplayName()} stayed on track — {result.BestNeedSatisfaction:F0}% satisfaction.";
+    }
+
+    private static string FormatImprovement(WaveResult result)
+    {
+        if (!result.HasBreakdown || !result.ImprovementNeed.IsWaveNeed()) return "Keep an eye on queues as the next wave grows.";
+        string detail = result.ImprovementBottleneckSeconds > 0
+            ? $"the longest bottleneck ({result.ImprovementBottleneckSeconds:F0}s)"
+            : $"the lowest satisfaction ({result.ImprovementNeedSatisfaction:F0}%)";
+        return $"{result.ImprovementNeed.GetDisplayName()} had {detail}. Consider adding capacity.";
     }
 }
