@@ -34,4 +34,11 @@ public sealed class WaveStates
     }
 
     public bool Resume() => State == GameState.WAVE_PAUSED && TryEnter(pausedFrom);
+
+    // [PT3-358] Zmenené: Uložený hotový výsledok sa zobrazí priamo v S4.
+    public void RestoreCompleted()
+    {
+        State = GameState.WAVE_COMPLETE;
+        Changed?.Invoke(State);
+    }
 }

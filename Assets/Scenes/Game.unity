@@ -33633,7 +33633,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::WaveServicesComponent
   buildings: {fileID: 412647459}
-  serviceSeconds: 20
+  serviceSeconds: 7
   boostEnergyCost: 1
   boostDurationSeconds: 15
   boostMultiplier: 1.5
