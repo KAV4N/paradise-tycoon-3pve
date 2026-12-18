@@ -36,6 +36,7 @@ public class ShipController : MonoBehaviour
     private bool leaving;
 
     public bool HasArrived { get; private set; }
+    public bool IsArriving => isActiveAndEnabled && moving && !leaving && speed > 0f; // [PT3-358] Zmenené: Herný tok vie rozpoznať nefunkčnú animáciu.
     public event Action Arrived;   // reached the dock
     public event Action Exited;    // reached the exit position
 
@@ -71,13 +72,13 @@ public class ShipController : MonoBehaviour
     // Wave start: appear at spawn (full) and sail to the dock.
     public void Arrive()
     {
+        HasArrived = false; // [PT3-358] Zmenené: Zruš predchádzajúci dokončený príchod aj pri neúspešnom štarte.
         if (ship == null) CreateShip();
         if (ship == null) return;
 
         ship.position = SpawnPos;
         ship.gameObject.SetActive(true);
         ShowSprite(fullSprite);
-        HasArrived = false;
         leaving = false;
         target = DockPos;
         moving = true;
