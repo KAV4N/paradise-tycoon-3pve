@@ -1,0 +1,191 @@
+Assets/Scripts/CameraScript.cs
+Zdieľaný prah, rozpoznanie touch/pinch a rozlíšenie UI od kolízie mapy
+
+=== 1-8 ===
+   1 | using System.Collections.Generic;
+   2 | using UnityEngine;
+   3 | using UnityEngine.EventSystems;
+   4 | using UnityEngine.InputSystem;
+   5 | using UnityEngine.InputSystem.EnhancedTouch;
+   6 | using UnityEngine.UI;
+   7 | using Touch = UnityEngine.InputSystem.EnhancedTouch.Touch;
+   8 | using TouchPhase = UnityEngine.InputSystem.TouchPhase;
+
+=== 28-41 ===
+  28 |     private Camera cam;
+  29 |     private bool dragging;
+  30 |     private Vector2 lastDragScreenPos;
+  31 |     private Vector3 velocity;
+  32 |     private bool pinching;
+  33 |     private float lastPinchDistance;
+  34 |     private bool touchBlockedByUI;
+  35 |     // [PT3-348] START
+  36 |     internal static float PanThresholdSquared => Mathf.Pow(Mathf.Max(10f, Screen.height * 0.016f), 2f);
+  37 |     internal static int MultiTouchSequence { get; private set; }
+  38 |     private readonly List<RaycastResult> pointerHits = new List<RaycastResult>();
+  39 |     private bool multipleTouches;
+  40 |     private bool panStarted;
+  41 |     // [PT3-348] END
+
+=== 67-94 ===
+  67 |     void Update()
+  68 |     {
+  69 |         int touchCount = Touch.activeTouches.Count;
+  70 | 
+  71 |         if (touchCount >= 2)
+  72 |         {
+  73 |             // [PT3-348] Zmenené: Aj pinch zachytený nad UI zruší rozpracovaný tap.
+  74 |             if (!multipleTouches) MultiTouchSequence++;
+  75 |             multipleTouches = true;
+  76 |             dragging = false;
+  77 |             HandlePinch();
+  78 |         }
+  79 |         else if (touchCount == 1)
+  80 |         {
+  81 |             // [PT3-348] Zmenené: Po pinch môže pokračovať iba gesto kamery.
+  82 |             if (multipleTouches && Touch.activeTouches[0].phase != TouchPhase.Began)
+  83 |                 touchBlockedByUI = ignoreUI && IsOverUI(Touch.activeTouches[0].screenPosition);
+  84 |             multipleTouches = false;
+  85 |             pinching = false;
+  86 |             HandleTouchDrag(Touch.activeTouches[0]);
+  87 |         }
+  88 |         else
+  89 |         {
+  90 |             multipleTouches = false; // [PT3-348] Zmenené: Uzavri sekvenciu viacerých dotykov.
+  91 |             pinching = false;
+  92 |             HandleMouse();
+  93 |         }
+  94 |     }
+
+=== 108-227 ===
+ 108 |     void HandleTouchDrag(Touch t)
+ 109 |     {
+ 110 |         switch (t.phase)
+ 111 |         {
+ 112 |             case TouchPhase.Began:
+ 113 |                 touchBlockedByUI = ignoreUI && IsOverUI(t.screenPosition); // [PT3-348] Zmenené: Rozlišuj UI od kolízie mapy.
+ 114 |                 if (touchBlockedByUI) return;
+ 115 |                 BeginDrag(t.screenPosition);
+ 116 |                 break;
+ 117 | 
+ 118 |             case TouchPhase.Moved:
+ 119 |             case TouchPhase.Stationary:
+ 120 |                 if (touchBlockedByUI) return;
+ 121 |                 if (!dragging) BeginDrag(t.screenPosition);
+ 122 |                 Drag(t.screenPosition);
+ 123 |                 break;
+ 124 | 
+ 125 |             case TouchPhase.Ended:
+ 126 |             case TouchPhase.Canceled:
+ 127 |                 dragging = false;
+ 128 |                 touchBlockedByUI = false;
+ 129 |                 break;
+ 130 |         }
+ 131 |     }
+ 132 | 
+ 133 |     void HandlePinch()
+ 134 |     {
+ 135 |         Touch t0 = Touch.activeTouches[0];
+ 136 |         Touch t1 = Touch.activeTouches[1];
+ 137 | 
+ 138 |         float distance = Vector2.Distance(t0.screenPosition, t1.screenPosition);
+ 139 |         Vector2 center = (t0.screenPosition + t1.screenPosition) * 0.5f;
+ 140 | 
+ 141 |         if (!pinching)
+ 142 |         {
+ 143 |             if (ignoreUI && (IsOverUI(t0.screenPosition) || IsOverUI(t1.screenPosition))) return; // [PT3-348] Zmenené: Raycast podľa polohy.
+ 144 | 
+ 145 |             pinching = true;
+ 146 |             lastPinchDistance = distance;
+ 147 |             velocity = Vector3.zero;
+ 148 |             return;
+ 149 |         }
+ 150 | 
+ 151 |         if (distance < 1f || lastPinchDistance < 1f) return;
+ 152 | 
+ 153 |         float ratio = lastPinchDistance / distance;
+ 154 |         ZoomAt(center, cam.orthographicSize * ratio);
+ 155 |         lastPinchDistance = distance;
+ 156 |     }
+ 157 | 
+ 158 |     void HandleMouse()
+ 159 |     {
+ 160 | #if UNITY_EDITOR || UNITY_STANDALONE
+ 161 |         Mouse mouse = Mouse.current;
+ 162 |         if (mouse == null)
+ 163 |         {
+ 164 |             dragging = false;
+ 165 |             return;
+ 166 |         }
+ 167 | 
+ 168 |         Vector2 mousePos = mouse.position.ReadValue();
+ 169 | 
+ 170 |         float rawScroll = mouse.scroll.ReadValue().y;
+ 171 |         float scroll = Mathf.Abs(rawScroll) > 0.01f ? Mathf.Sign(rawScroll) : 0f;
+ 172 |         if (Mathf.Abs(scroll) > 0.01f && !(ignoreUI && IsOverUI(mousePos))) // [PT3-348] Zmenené: Rozlišuj UI od kolízie mapy.
+ 173 |         {
+ 174 |             float newSize = cam.orthographicSize * (1f - scroll * scrollSensitivity);
+ 175 |             ZoomAt(mousePos, newSize);
+ 176 |         }
+ 177 | 
+ 178 |         if (mouse.leftButton.wasPressedThisFrame)
+ 179 |         {
+ 180 |             touchBlockedByUI = ignoreUI && IsOverUI(mousePos); // [PT3-348] Zmenené: Rozlišuj UI od kolízie mapy.
+ 181 |             if (!touchBlockedByUI) BeginDrag(mousePos);
+ 182 |         }
+ 183 |         else if (mouse.leftButton.isPressed && dragging)
+ 184 |         {
+ 185 |             Drag(mousePos);
+ 186 |         }
+ 187 |         else if (mouse.leftButton.wasReleasedThisFrame)
+ 188 |         {
+ 189 |             dragging = false;
+ 190 |             touchBlockedByUI = false;
+ 191 |         }
+ 192 | #else
+ 193 |         dragging = false;
+ 194 | #endif
+ 195 |     }
+ 196 | 
+ 197 |     void BeginDrag(Vector2 screenPos)
+ 198 |     {
+ 199 |         dragging = true;
+ 200 |         panStarted = false; // [PT3-348] Zmenené: Kamera čaká na prekročenie prahu.
+ 201 |         lastDragScreenPos = screenPos;
+ 202 |         velocity = Vector3.zero;
+ 203 |     }
+ 204 | 
+ 205 |     void Drag(Vector2 screenPos)
+ 206 |     {
+ 207 |         // [PT3-348] START
+ 208 |         if (!panStarted)
+ 209 |         {
+ 210 |             if ((screenPos - lastDragScreenPos).sqrMagnitude < PanThresholdSquared) return;
+ 211 |             panStarted = true;
+ 212 |         }
+ 213 |         // [PT3-348] END
+ 214 |         Vector3 before = cam.ScreenToWorldPoint(lastDragScreenPos);
+ 215 |         Vector3 after = cam.ScreenToWorldPoint(screenPos);
+ 216 |         Vector3 delta = before - after;
+ 217 |         delta.z = 0f;
+ 218 | 
+ 219 |         transform.position += delta;
+ 220 |         lastDragScreenPos = screenPos;
+ 221 | 
+ 222 |         if (Time.deltaTime > 0f)
+ 223 |         {
+ 224 |             Vector3 instantVelocity = delta / Time.deltaTime;
+ 225 |             velocity = Vector3.Lerp(velocity, instantVelocity * inertiaStrength, 0.5f);
+ 226 |         }
+ 227 |     }
+
+=== 283-291 ===
+ 283 |     // [PT3-348] START
+ 284 |     bool IsOverUI(Vector2 position)
+ 285 |     {
+ 286 |         var eventSystem = EventSystem.current;
+ 287 |         if (eventSystem == null) return false;
+ 288 |         eventSystem.RaycastAll(new PointerEventData(eventSystem) { position = position }, pointerHits);
+ 289 |         return pointerHits.Count > 0 && pointerHits[0].module is GraphicRaycaster;
+ 290 |     }
+ 291 |     // [PT3-348] END
