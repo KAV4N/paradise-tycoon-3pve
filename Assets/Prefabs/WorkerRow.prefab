@@ -573,7 +573,7 @@ MonoBehaviour:
   m_GameObject: {fileID: 6985356180493728404}
   m_Enabled: 1
   m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: e0f63d2518da9168baa2385756afc7db, type: 3}
+  m_Script: {fileID: 11500000, guid: 10a344aadf562bf4b83810fab353fc0b, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::WorkerAllocationRow
   button: {fileID: 7304902934178450005}

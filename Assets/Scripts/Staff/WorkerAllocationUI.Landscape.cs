@@ -16,6 +16,8 @@ public sealed partial class WorkerAllocationUI
         if (card.parent != panel) return;
 
         // [PT3-356] Zmenené: Tlačidlo patrí do safe area, Staff má vlastný Canvas.
+        if (hudSafeArea == null && openButton != null)
+            hudSafeArea = openButton.GetComponentInParent<SafeAreaFitter>(true);
         if (openButton != null && hudSafeArea != null)
         {
             openButton.transform.SetParent(hudSafeArea.transform, false);
@@ -50,6 +52,8 @@ public sealed partial class WorkerAllocationUI
 
         LandscapePanel.Place(externalContainer, .035f, .109f, .964f, .711f);
         // [PT3-356] Zmenené: Panel sa zatvára spodným tlačidlom Done.
+        if (closeButton != null && closeButton.transform != card && closeButton.transform.IsChildOf(card))
+            closeButton.gameObject.SetActive(false);
         var done = LandscapePanel.Action("Done", card, font, LandscapePanel.Red, Close, out _);
         LandscapePanel.Place((RectTransform)done.transform, .035f, .022f, .964f, .096f);
     }
@@ -60,7 +64,9 @@ public sealed partial class WorkerAllocationUI
         foreach (Transform child in row.transform) child.gameObject.SetActive(false);
         if (row.button != null && row.button.gameObject == row.gameObject) row.button.enabled = false;
         if (row.rowImage == null) row.rowImage = row.GetComponent<Image>() ?? row.gameObject.AddComponent<Image>();
-        LandscapePanel.Round(row.rowImage, Color.white, true, 20f);
+        // [PT3-356] Zmenené: Karty budov v Staff nemajú obrys.
+        if (row.selectionOutline != null) row.selectionOutline.enabled = false;
+        LandscapePanel.Round(row.rowImage, Color.white, false, 20f);
         if (row.GetComponent<LayoutElement>() is LayoutElement size)
         {
             size.minHeight = 144;

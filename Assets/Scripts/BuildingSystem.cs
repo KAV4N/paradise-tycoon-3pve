@@ -178,6 +178,7 @@ public partial class BuildingSystem : MonoBehaviour
 
     private Building selected;
     private bool areaView;
+    private bool workerAllocationAvailable;
 
     [SerializeField, HideInInspector] private GameObject overlay, card;
     [SerializeField, HideInInspector] private TMP_Text heading, summary, price, status, balances, actionLabel;
@@ -235,15 +236,19 @@ public partial class BuildingSystem : MonoBehaviour
         SyncDecorationArt();
 
         BuildUI();
+        // [PT3-349] Zmenené: Detail budovy používa importované rozloženie a BOOST sa otvára samostatne.
+        ConfigureDetailLayout();
 
         action.onClick.AddListener(Confirm);
         closeButton.onClick.AddListener(Close);
-        InitBoostUI();
 
         // Only a fresh game gets the starting roster. A loaded game already has its Workers.
         if (TotalWorkers == 0)
             SeedStartingWorkers();
 
+        // [PT3-349, PT3-352] Zmenené: Indikátory budov reagujú na stav zdrojov a Workerov.
+        OnChanged += RefreshBuildingIndicators;
+        RefreshBuildingIndicators();
         RefreshHud();
     }
 
@@ -297,7 +302,8 @@ public partial class BuildingSystem : MonoBehaviour
     public string UnlockState(Building b) =>
         b.unlocked ? "Unlocked" :
         !GateMet(b) ? "Locked" :
-        b.unlockCoins >= 0 && coins < b.unlockCoins ? "Not affordable" :
+        b.unlockCoins < 0 ? "Price unavailable" :
+        coins < b.unlockCoins ? "Not affordable" :
         "Available";
 
     // Worker management
@@ -353,11 +359,10 @@ public partial class BuildingSystem : MonoBehaviour
         return sum;
     }
 
-    // Hard rule: there are always n - 1 Workers allowed for n total slots, leaving 1 free slot for moving.
+    // [PT3-356] Zmenené: Strop je 80 % odomknutých slotov, zaokrúhlených nadol.
     public int WorkerCap()
     {
-        int slots = TotalWorkerSlots();
-        return slots <= 0 ? 0 : slots - 1;
+        return (int)(TotalWorkerSlots() * 4L / 5L);
     }
 
     public int NextWorkerHireCost() =>
@@ -828,21 +833,8 @@ public partial class BuildingSystem : MonoBehaviour
         bool wasActive = waveActive;
         waveActive = active;
 
-        // During a wave the panel stays open (Boost only). Unlock / Spa views have no Boost, so they close.
-        // When the wave ends the panel closes so it never overlaps the result screens.
-        if (active)
-        {
-            if (selected != null && (areaView || selected.IsSpa))
-                Close();
-
-            CloseDecorations();
-        }
-        else if (wasActive)
-        {
-            Close();
-        }
-
-        Refresh();
+        // [PT3-349] Zmenené: Detail a BOOST sa zatvoria pri prechode medzi prípravou a vlnou.
+        if (wasActive != active) Close();
     }
 
     public void AddEnergy(int amount)
@@ -882,21 +874,10 @@ public partial class BuildingSystem : MonoBehaviour
 
         CloseDecorations();
 
-        // During a wave a tap on a built building opens the panel in Boost mode (no Upgrade, no Close).
-        // A construction site or the Spa does nothing during a wave.
+        // [PT3-352] Zmenené: Tap na budovu počas obsluhy otvorí S3.
         if (waveActive)
         {
-            if (!b.unlocked || b.IsSpa)
-                return;
-
-            if (overlay == null)
-                BuildUI();
-
-            selected = b;
-            areaView = false;
-
-            overlay.SetActive(true);
-            Refresh();
+            RequestWorkerAllocation(b);
             return;
         }
 
@@ -917,140 +898,34 @@ public partial class BuildingSystem : MonoBehaviour
         if (overlay != null)
             overlay.SetActive(false);
 
+        CloseBoost();
         CloseDecorations();
+    }
+
+    // [PT3-352] Zmenené: Mapa a karta potreby používajú rovnaký vstup do S3.
+    internal void SetWorkerAllocationAvailable(bool available) => workerAllocationAvailable = available;
+
+    public bool CanRequestWorkerAllocation(Building building) => workerAllocationAvailable &&
+        building != null && building.unlocked && !building.IsSpa;
+
+    public void RequestWorkerAllocation(Building building)
+    {
+        if (CanRequestWorkerAllocation(building)) OnWorkerAllocationRequested?.Invoke(building);
     }
 
     private void Update()
     {
         RefreshHud();
 
-        if (waveActive && selected != null && (areaView || selected.IsSpa))
-            Close();
-
-        if (selected != null)
-            Refresh();
-
+        RefreshBoostUI();
         UpdateDecorations();
     }
 
+    // [PT3-349] Zmenené: Detaily vykresľuje nový panel, BOOST má vlastný stav.
     private void Refresh()
     {
-        if (selected == null || overlay == null)
-            return;
-
-        var b = selected;
-
-        heading.text = b.displayName + (areaView ? " - Area Unlock" : "");
-
-        balances.text =
-            $"Coins {coins}    Materials {materials}    {ResortValueSystem.ReputationBalanceText(reputation)}    {resortValueSystem.BalanceText(resortValue)}    Energy {energy}";
-
-        action.gameObject.SetActive(!waveActive && !(areaView && b.unlocked));
-        closeButton.gameObject.SetActive(!waveActive || !hasBackdropClose);
-
-        if (areaView)
-        {
-            summary.text = b.IsSpa
-                ? "Adds: Spa requests for VIP guests\nVIP service - no wave need or Worker slots"
-                : $"Adds: {b.needType.GetDisplayName()} demand\nIncludes: 1 Worker";
-
-            summary.text += "\n\nGate: " +
-                ResortValueSystem.ReputationGateText(reputation, b.reputationRequired);
-
-            price.text =
-                (b.unlockCoins < 0
-                    ? "Unlock price not configured"
-                    : $"Cost: {b.unlockCoins} Coins") +
-                resortValueSystem.UnlockPreview(b);
-
-            status.text = UnlockState(b);
-
-            if (GateMet(b) && !b.unlocked && b.unlockCoins >= 0 && coins < b.unlockCoins)
-                status.text += $" - Missing: {b.unlockCoins - coins} Coins";
-
-            action.interactable =
-                !b.unlocked &&
-                !waveActive &&
-                GateMet(b) &&
-                b.unlockCoins >= 0 &&
-                coins >= b.unlockCoins;
-
-            actionLabel.text = ""; // The button caption is provided by the authored UI artwork.
-        }
-        else
-        {
-            bool next = !b.IsSpa && b.level < MaxLevel(b);
-
-            string levelText = $"Level {b.level}";
-
-            if (b.IsSpa)
-            {
-                levelText += "\nVIP service - unlock only";
-            }
-            else
-            {
-                levelText += $" / 5\nSeats: {Capacity(b)}" +
-                    (next ? $" -> {Value(capacityByLevel, b.level)}" : "") +
-                    $"\nWorker slots: {WorkerSlots(b)}" +
-                    (next ? $" -> {Value(workerSlotsByLevel, b.level)}" : "") +
-                    "\nManager: " +
-                    (b.hasManager
-                        ? $"{ManagerTitle(b)} x{ManagerMultiplierText()}"
-                        : "not hired");
-
-                if (next && b.level >= 3)
-                    levelText += "\nUpgrade improves base quality";
-            }
-
-            summary.text = levelText;
-
-            int cost = Value(upgradeCoinsByLevel, b.level);
-            int mats = Value(upgradeMaterialsByLevel, b.level);
-
-            bool configured =
-                next &&
-                cost >= 0 &&
-                mats >= 0 &&
-                (b.level < 3 || mats > 0);
-
-            price.text = !next
-                ? ""
-                : $"Upgrade: {cost} Coins" +
-                  (mats < 0
-                      ? " + Materials (not configured)"
-                      : mats > 0
-                          ? $" + {mats} Materials"
-                          : "") +
-                  resortValueSystem.UpgradePreview(resortValueSystem.UpgradeGain(resortValueByLevel, b.level));
-
-            status.text = !next
-                ? "Max level"
-                : !configured
-                    ? "Materials cost must be configured before purchase"
-                    : coins < cost || materials < mats
-                        ? $"Missing: {Mathf.Max(0, cost - coins)} Coins / {Mathf.Max(0, mats - materials)} Materials"
-                        : "Ready to upgrade";
-
-            // During a wave the upgrade texts are replaced by the Boost info.
-            if (waveActive)
-            {
-                price.text = "";
-                status.text = BoostStatusText(b);
-            }
-
-            action.gameObject.SetActive(next && !waveActive);
-
-            action.interactable =
-                configured &&
-                !waveActive &&
-                coins >= cost &&
-                materials >= mats;
-
-            // Previous Upgrade Now (don't change this)
-            actionLabel.text = "";
-        }
-
-        RefreshBoostUI(b);
+        if (selected == null || overlay == null || detailPreview == null) return;
+        RenderDetail(selected);
     }
 
     public bool TryUpgrade(Building b)
@@ -1079,14 +954,15 @@ public partial class BuildingSystem : MonoBehaviour
 
     public bool TryUnlock(Building b)
     {
-        if (b == null || b.unlocked || waveActive || !GateMet(b) || !SpendCurrencies(b.unlockCoins, 0, 0, 0))
+        if (!CanAffordUnlock(b) || !SpendCurrencies(b.unlockCoins, 0, 0, 0))
             return false;
 
         b.unlocked = true;
+        if (selected == b && !b.IsSpa) areaView = false;
         resortValueSystem.Add(ref resortValue, resortValueSystem.UnlockGain(b));
 
         // A wave building comes with one Worker, placed on the new building. The Spa has no slots.
-        if (!b.IsSpa && WorkerSlots(b) > 0)
+        if (!b.IsSpa && WorkerSlots(b) > 0 && TotalWorkers < WorkerCap())
             b.workers = Mathf.Max(b.workers, 1);
 
         SyncArt(b);
@@ -1516,6 +1392,10 @@ public partial class BuildingSystem : MonoBehaviour
 
     private void OnDestroy()
     {
+        // [PT3-349, PT3-352] Zmenené: Uvoľni dialóg BOOST aj zdroje indikátorov mapy.
+        OnChanged -= RefreshBuildingIndicators;
+        if (boostPanel != null) Destroy(boostPanel);
+        ReleaseBuildingIndicators();
         foreach (var pair in listeners)
         {
             if (pair.Key != null)

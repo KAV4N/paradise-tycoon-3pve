@@ -23,6 +23,7 @@ public sealed class WavePreparationUI : MonoBehaviour
         forecastNeeds != null && forecastNeeds.Length == 5;
 
     private bool hasForecast;
+    private bool canPrepareWave;
 
     // [PT3-351] Zmenené: Predpoveď, ikony potrieb a Start Wave zdieľajú kartu na spodku HUD.
     internal RectTransform ConfigureHomeCard(RectTransform parent, Button startWave, Func<NeedType, Sprite> getNeedIcon)
@@ -74,15 +75,25 @@ public sealed class WavePreparationUI : MonoBehaviour
 
     public void ApplyState(GameState state, bool allComplete)
     {
-        if (forecastRoot == null) return;
         // [PT3-351] Zmenené: Predpoveď patrí iba do prípravy na ďalšiu vlnu.
-        forecastRoot.SetActive(state == GameState.AWAITING_WAVE && !allComplete && hasForecast);
+        canPrepareWave = state == GameState.AWAITING_WAVE && !allComplete;
+        UpdateForecastVisibility();
+    }
+
+    private void UpdateForecastVisibility()
+    {
+        if (forecastRoot != null) forecastRoot.SetActive(canPrepareWave && hasForecast);
     }
 
     public void RenderForecast(WaveSnapshot forecast)
     {
-        hasForecast = forecast != null;
-        if (forecast == null || !IsConfigured) return;
+        hasForecast = forecast != null && IsConfigured;
+        if (!hasForecast)
+        {
+            UpdateForecastVisibility();
+            return;
+        }
+
         forecastTitle.text = $"Wave {forecast.Number} forecast · {forecast.Customers} guests";
         foreach (var slot in forecastNeeds)
         {
@@ -92,6 +103,8 @@ public sealed class WavePreparationUI : MonoBehaviour
             // [PT3-351] Zmenené: Textový názov ostáva iba ako náhrada pri chýbajúcej ikone.
             if (slot.label != null) slot.label.text = slot.HasIcon ? $"{total}" : $"{slot.type.GetDisplayName()} {total}";
         }
+        // [PT3-351] Zmenené: Aj prvá predpoveď po novej hre alebo resete zobrazí kartu so Start Wave.
+        UpdateForecastVisibility();
     }
 
 }

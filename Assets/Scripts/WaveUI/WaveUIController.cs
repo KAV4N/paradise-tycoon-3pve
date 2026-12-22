@@ -5,7 +5,8 @@ using UnityEngine;
 using UnityEngine.UI;
 using TMPro;
 
-public class WaveUIController : MonoBehaviour
+// [PT3-351, PT3-352] Zmenené: HUD, scroll a obsadenosť sú ďalšie časti tohto kontroléra.
+public partial class WaveUIController : MonoBehaviour
 {
     [System.Serializable]
     public struct NeedDisplayData
@@ -80,6 +81,9 @@ public class WaveUIController : MonoBehaviour
         if (closeSidePanelButton != null)
             closeSidePanelButton.onClick.AddListener(CloseSidePanel);
 
+        // [PT3-351] Zmenené: Pred prvým vykreslením vytvor HUD a scroll panel Needs.
+        ConfigureHome();
+        ConfigureNeedsScroll();
         InitializeUnlockedNeeds();
         SetWaveState(false);
         CloseSidePanel();
@@ -169,6 +173,7 @@ public class WaveUIController : MonoBehaviour
 
         foreach (Transform child in needItemsContainer)
         {
+            child.gameObject.SetActive(false);
             Destroy(child.gameObject);
         }
         activeNeedItems.Clear();
@@ -185,6 +190,9 @@ public class WaveUIController : MonoBehaviour
                 {
                     string displayName = string.IsNullOrEmpty(config.displayName) ? needType.ToString() : config.displayName;
                     itemUI.Setup(needType, config.icon, displayName);
+                    // [PT3-351, PT3-352] Zmenené: Karta používa nový layout aj vstup do Staff.
+                    itemUI.ConfigureLandscapeCard();
+                    BindNeedStaff(itemUI);
                     if (needStatuses.TryGetValue(needType, out var status)) itemUI.SetStatus(status);
                     activeNeedItems[needType] = itemUI;
                 }
@@ -233,6 +241,7 @@ public class WaveUIController : MonoBehaviour
     public void ApplyGameState(GameState state, int wave, bool allComplete)
     {
         presentationState = state;
+        allWavesShown = allComplete;
         if (waveStatusIndicatorContainer != null)
             waveStatusIndicatorContainer.SetActive(state != GameState.AWAITING_WAVE || allComplete);
         if (startWaveButton != null)
@@ -253,9 +262,11 @@ public class WaveUIController : MonoBehaviour
         }
         if (waveStatusIndicatorText != null) waveStatusIndicatorText.text = status;
         if (waveStatusTitleText != null) waveStatusTitleText.text = status;
-        bool panelAvailable = state != GameState.AWAITING_WAVE && state != GameState.UPGRADE;
-        if (openSidePanelArrowButton != null) openSidePanelArrowButton.interactable = panelAvailable;
-        if (sidePanel != null) sidePanel.SetActive(panelAvailable);
+        // [PT3-351, PT3-352] Zmenené: Stav vlny riadi dostupnosť Needs aj akcií na kartách.
+        if (openSidePanelArrowButton != null) openSidePanelArrowButton.interactable = CanPresentNeeds;
+        if (sidePanel != null) sidePanel.SetActive(CanPresentNeeds);
+        PlaceHomeOverlay();
+        RefreshNeedStaff();
         EnsureFlowButton();
         // flowCanvas.SetActive(state == GameState.WAVE_INCOMING || state == GameState.WAVE_ACTIVE || state == GameState.WAVE_PAUSED);
         // flowLabel.text = state == GameState.WAVE_PAUSED ? "Resume" : "Pause";
@@ -305,20 +316,15 @@ public class WaveUIController : MonoBehaviour
         }
         foreach (var need in snapshot.Needs)
             if (activeNeedItems.TryGetValue(need.Type, out var item)) item.RenderService(need);
-        if (guestCountText != null) guestCountText.text = $"WAVE {snapshot.Number} - GUESTS: {snapshot.Customers}";
-        if (progressLabel != null) progressLabel.text = "NEEDS FULFILLED";
-        if (satisfactionScoreText != null) satisfactionScoreText.text = $"{snapshot.Completed}/{snapshot.Total}";
-        if (satisfactionFill != null)
-        {
-            satisfactionFill.type = Image.Type.Simple;
-            var rect = satisfactionFill.rectTransform;
-            rect.anchorMin = Vector2.zero;
-            rect.anchorMax = new Vector2(snapshot.Total > 0 ? (float)snapshot.Completed / snapshot.Total : 0, 1);
-            rect.offsetMin = rect.offsetMax = Vector2.zero;
-        }
+        // [PT3-351] Zmenené: Celkový pokrok používa výplň vytvorenú pre panel Needs.
+        if (guestCountText != null) guestCountText.text = $"Wave {snapshot.Number} · {snapshot.Customers} guests";
+        if (progressLabel != null) progressLabel.text = "Needs fulfilled";
+        float progress = snapshot.Total > 0 ? (float)snapshot.Completed / snapshot.Total : 0f;
+        if (satisfactionScoreText != null) satisfactionScoreText.text = $"{snapshot.Completed} / {snapshot.Total}  ({progress:P0})";
+        LandscapePanel.Progress(satisfactionFill, progress);
         if (presentationState == GameState.WAVE_ACTIVE)
         {
-            string status = snapshot.ArrivalsClosed ? "ALL GUESTS ARRIVED - FINISHING SERVICE" : "GUESTS ARRIVING";
+            string status = snapshot.ArrivalsClosed ? "All guests arrived · finishing service" : "Guests arriving";
             if (waveStatusTitleText != null) waveStatusTitleText.text = status;
         }
     }
@@ -342,7 +348,11 @@ public class WaveUIController : MonoBehaviour
         // flowLabel = label.GetComponent<TextMeshProUGUI>(); flowLabel.fontSize = 22; flowLabel.alignment = TextAlignmentOptions.Center; flowLabel.raycastTarget = false;
     }
 
-    private void OnDestroy() { if (flowCanvas != null) Destroy(flowCanvas); }
+    private void OnDestroy()
+    {
+        if (flowCanvas != null) Destroy(flowCanvas);
+        if (staffBuildings != null) staffBuildings.OnChanged -= RefreshNeedStaff;
+    }
 
     public void SetCustomerFeedback(Sprite portrait, string quote)
     {
@@ -367,22 +377,22 @@ public class WaveUIController : MonoBehaviour
     public void ToggleSidePanel()
     {
         // Otvoriť panel môžeme iba vtedy, ak vlna prebieha
-        if (presentationState == GameState.AWAITING_WAVE || presentationState == GameState.UPGRADE) return;
-
-        if (sidePanel != null)
-            sidePanel.SetActive(!sidePanel.activeSelf);
+        if (sidePanel == null) return;
+        if (sidePanel.activeSelf) CloseSidePanel();
+        else OpenSidePanel();
     }
 
     public void OpenSidePanel()
     {
-        if (presentationState == GameState.AWAITING_WAVE || presentationState == GameState.UPGRADE) return;
-
+        if (!CanPresentNeeds) return;
         if (sidePanel != null) sidePanel.SetActive(true);
+        PlaceHomeOverlay();
     }
 
     public void CloseSidePanel()
     {
         if (sidePanel != null) sidePanel.SetActive(false);
+        PlaceHomeOverlay();
     }
 
     private void OnStartWaveClicked()
