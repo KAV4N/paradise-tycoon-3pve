@@ -1,0 +1,31 @@
+Assets/Scripts/WorkerAllocationUI.cs
+Otvorenie/zatvorenie BOOST cez Staff
+
+=== 167-174 ===
+ 167 |     public void Close()
+ 168 |     {
+ 169 |         requestedDestination = null;
+ 170 |         source = null;
+ 171 |         buildingSystem?.CloseBoost(); // [PT3-349] Zmenené: BOOST sa zatvorí spolu s rodičovským tokom S3.
+ 172 |         SetCanvasVisible(false);
+ 173 |     }
+ 174 |     // [PT3-352] END
+
+=== 343-359 ===
+ 343 |     private void FillHiring(WorkerAllocationRow row, BuildingSystem.Building b)
+ 344 |     {
+ 345 |         // [PT3-349, PT3-356] START
+ 346 |         if (!CanShop)
+ 347 |         {
+ 348 |             if (row.hireWorkerButton != null)
+ 349 |             {
+ 350 |                 bool hasBoost = buildingSystem.CanOpenBoost(b);
+ 351 |                 row.hireWorkerButton.gameObject.SetActive(hasBoost);
+ 352 |                 row.hireWorkerButton.interactable = hasBoost;
+ 353 |                 if (row.hireWorkerText != null) row.hireWorkerText.text = "Boost";
+ 354 |                 if (hasBoost) row.hireWorkerButton.onClick.AddListener(() => buildingSystem.OpenBoost(b));
+ 355 |             }
+ 356 |             if (row.hireManagerButton != null) row.hireManagerButton.gameObject.SetActive(false);
+ 357 |             return;
+ 358 |         }
+ 359 |         // [PT3-349, PT3-356] END

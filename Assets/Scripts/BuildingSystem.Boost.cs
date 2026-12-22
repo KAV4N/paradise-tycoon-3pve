@@ -3,104 +3,90 @@ using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
 
-// Energy boost button inside the building panel ("MVP Building Detail and S9").
-// Presentation only: GameStateManager decides if a boost is allowed, WaveServicesComponent applies it.
+// [PT3-349] PT3-350: Samostatný BOOST dialóg nad S3. Pravidlá ostávajú vo WaveServicesComponent.
 public partial class BuildingSystem
 {
-    [Header("Energy Boost - drag objects from the Building panel")]
-    [SerializeField] private Button boostButton;
-    [SerializeField] private TMP_Text boostLabel;     // optional text on the button
-    [SerializeField] private Image boostTimerFill;    // optional, Image Type = Filled
+    [SerializeField, HideInInspector] private Button boostButton; // Legacy artwork in Game.unity.
 
-    // Raised when the player presses Boost. GameStateManager listens.
     public event Action<Building> BoostRequested;
 
     private WaveServicesComponent boostSource;
     private bool boostAllowed;
-    private bool hasBackdropClose;
+    private Building boostBuilding;
+    private GameObject boostPanel;
+    private TMP_Text boostTitle, boostEffect, boostStatus, boostActionLabel;
+    private Button boostAction;
+    private Image boostProgress;
 
-    public void BindBoostSource(WaveServicesComponent source) { boostSource = source; }
+    public void BindBoostSource(WaveServicesComponent source) => boostSource = source;
 
     public void SetBoostAllowed(bool allowed)
     {
         boostAllowed = allowed;
-        Refresh();
+        RefreshBoostUI();
     }
 
-    private void InitBoostUI()
+    public bool CanOpenBoost(Building building) => waveActive && building != null && building.unlocked &&
+        !building.IsSpa && boostSource != null && boostSource.HasService(building.needType);
+
+    public void OpenBoost(Building building)
     {
-        if (boostButton != null)
-            boostButton.onClick.AddListener(OnBoostClicked);
-
-        // During a wave the Close button is hidden, so tapping the dark area around the panel closes it.
-        if (overlay == null)
-            return;
-
-        var backdrop = overlay.transform.Find("Backdrop");
-        var graphic = backdrop != null ? backdrop.GetComponent<Graphic>() : null;
-
-        if (graphic == null)
-            return;
-
-        var button = backdrop.GetComponent<Button>();
-
-        if (button == null)
-            button = backdrop.gameObject.AddComponent<Button>();
-
-        button.transition = Selectable.Transition.None;
-        button.targetGraphic = graphic;
-        button.onClick.AddListener(() => { if (waveActive) Close(); });
-        hasBackdropClose = true;
+        if (!CanOpenBoost(building)) return;
+        if (boostPanel == null) BuildBoostPanel();
+        boostBuilding = building;
+        boostPanel.SetActive(true);
+        RefreshBoostUI();
     }
 
-    private void OnBoostClicked()
+    public void CloseBoost()
     {
-        if (waveActive && selected != null && selected.unlocked && !selected.IsSpa)
-            BoostRequested?.Invoke(selected);
+        boostBuilding = null;
+        if (boostPanel != null) boostPanel.SetActive(false);
     }
 
-    private void RefreshBoostUI(Building b)
+    private void BuildBoostPanel()
     {
-        if (boostButton == null)
-            return;
+        boostPanel = LandscapePanel.Modal("BOOST", 101, out var safe);
+        var panel = LandscapePanel.Tile("Boost panel", safe, LandscapePanel.Sand, .245f, .21f, .755f, .79f, true, 35, true);
+        LandscapePanel.DropShadow(panel);
+        LandscapePanel.Title("BOOST", panel.transform, heading.font, 52, .31f, .896f, .69f, 1.058f);
+        boostTitle = LandscapePanel.Copy("", panel.transform, heading.font, 46, .10f, .71f, .90f, .88f, true);
+        var effect = LandscapePanel.Tile("Effect card", panel.transform, LandscapePanel.Parchment, .085f, .425f, .915f, .693f, true, 22);
+        ResortArtwork.Picture("Energy", effect.transform, ResortArtwork.UI?.energy, .045f, .19f, .185f, .82f);
+        boostEffect = LandscapePanel.Copy("", effect.transform, heading.font, 34, .20f, .53f, .96f, .94f,
+            true, TextAlignmentOptions.Left);
+        boostStatus = LandscapePanel.Copy("", effect.transform, heading.font, 29, .20f, .08f, .96f, .52f,
+            false, TextAlignmentOptions.Left);
+        boostProgress = LandscapePanel.Bar(panel.transform, .092f, .342f, .908f, .381f, LandscapePanel.Green);
 
-        bool show = waveActive && !areaView && b != null && b.unlocked && !b.IsSpa && boostSource != null;
+        var back = LandscapePanel.Action("Back to staff", panel.transform, heading.font, LandscapePanel.Lagoon, CloseBoost, out _);
+        LandscapePanel.Place((RectTransform)back.transform, 0.08f, 0.07f, 0.47f, 0.23f);
+        boostAction = LandscapePanel.Action("BOOST", panel.transform, heading.font, LandscapePanel.Orange, ActivateBoost, out boostActionLabel);
+        LandscapePanel.Place((RectTransform)boostAction.transform, 0.52f, 0.07f, 0.92f, 0.23f);
+    }
 
-        boostButton.gameObject.SetActive(show);
+    private void ActivateBoost()
+    {
+        if (boostAllowed && CanOpenBoost(boostBuilding)) BoostRequested?.Invoke(boostBuilding);
+        RefreshBoostUI();
+    }
 
-        if (!show)
-            return;
+    private void RefreshBoostUI()
+    {
+        if (boostBuilding == null) return;
+        if (!CanOpenBoost(boostBuilding)) { CloseBoost(); return; }
 
-        NeedType need = b.needType;
-        bool active = boostSource.IsBoosted(need);
+        NeedType need = boostBuilding.needType;
         int cost = boostSource.BoostEnergyCost;
-
-        boostButton.interactable = boostAllowed && !active && boostSource.HasService(need) && energy >= cost;
-
-        if (boostLabel != null)
-            boostLabel.text = active
-                ? $"BOOST {Mathf.CeilToInt(boostSource.BoostTimeLeft(need))}s"
-                : $"BOOST  -{cost} Energy";
-
-        if (boostTimerFill != null)
-            boostTimerFill.fillAmount = active && boostSource.BoostDuration > 0f
-                ? Mathf.Clamp01(boostSource.BoostTimeLeft(need) / boostSource.BoostDuration)
-                : 0f;
-    }
-
-    private string BoostStatusText(Building b)
-    {
-        if (boostSource == null || b.IsSpa)
-            return "";
-
-        NeedType need = b.needType;
-
-        if (!boostSource.HasService(need))
-            return "No guests need this service in this wave";
-
-        if (boostSource.IsBoosted(need))
-            return $"Boost active: {Mathf.CeilToInt(boostSource.BoostTimeLeft(need))}s left";
-
-        return $"Energy boost: x{boostSource.BoostMultiplier:0.##} service speed for {boostSource.BoostDuration:0}s";
+        float remaining = boostSource.BoostTimeLeft(need);
+        bool active = remaining > 0;
+        boostTitle.text = boostBuilding.displayName;
+        boostEffect.text = $"×{boostSource.BoostMultiplier:0.##} service speed for {boostSource.BoostDuration:0}s";
+        boostStatus.text = active ? $"{Mathf.CeilToInt(remaining)}s remaining" :
+            !boostAllowed ? "Available while the wave is running" :
+            energy < cost ? $"Need {cost - energy} more Energy  •  Balance {energy:N0}" : $"Balance {energy:N0} Energy";
+        boostActionLabel.text = active ? "Boost active" : $"BOOST  ·  {cost} Energy";
+        boostAction.interactable = boostAllowed && !active && energy >= cost;
+        LandscapePanel.Progress(boostProgress, active ? remaining / boostSource.BoostDuration : 0f);
     }
 }
