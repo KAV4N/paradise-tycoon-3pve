@@ -1,0 +1,89 @@
+Assets/Scripts/WaveUI/NeedItemUI.cs
+Rozhranie pre UI Needs kartu a vykreslenie hodnôt
+
+=== 1-40 ===
+   1 | using UnityEngine;
+   2 | using UnityEngine.UI;
+   3 | using TMPro;
+   4 | 
+   5 | // [PT3-351, PT3-352] Zmenené: Layout a ovládanie karty sú súčasťou existujúceho prefabu.
+   6 | public partial class NeedItemUI : MonoBehaviour
+   7 | {
+   8 |     [Header("UI Elements")]
+   9 |     [SerializeField] private Image needIcon;
+  10 |     [SerializeField] private TextMeshProUGUI needNameText;
+  11 |     [SerializeField] private TextMeshProUGUI progressText;
+  12 |     [SerializeField] private Image progressBarFill;
+  13 | 
+  14 |     [Header("Warning Elements")]
+  15 |     [SerializeField] private GameObject warningContainer;
+  16 |     [SerializeField] private Image warningIcon;
+  17 |     [SerializeField] private TextMeshProUGUI warningText;
+  18 | 
+  19 |     [Header("Color Settings")]
+  20 |     [SerializeField] private Color normalBarColor = new Color(0.2f, 0.8f, 0.4f); // Zelená
+  21 |     [SerializeField] private Color warningBarColor = new Color(1f, 0.3f, 0.3f);  // Červená / Oranžová
+  22 |     [SerializeField] private Color normalTextColor = new Color(1f, 0.96f, 0.85f);
+  23 |     [SerializeField] private Color detailTextColor = new Color(0.76f, 0.9f, 0.85f);
+  24 |     [SerializeField] private Color recoveringColor = new Color(0.25f, 0.8f, 1f);
+  25 |     private NeedStatus currentStatus = NeedStatus.OK;
+  26 |     private NeedSnapshot lastSnapshot;
+  27 | 
+  28 |     public NeedType Type { get; private set; }
+  29 | 
+  30 |     public void Setup(NeedType needType, Sprite icon, string displayName)
+  31 |     {
+  32 |         Type = needType;
+  33 |         currentStatus = NeedStatus.OK;
+  34 |         lastSnapshot = null;
+  35 |         if (needIcon != null) needIcon.sprite = icon;
+  36 |         if (needNameText != null) needNameText.text = displayName;
+  37 | 
+  38 |         SetWarning(false, string.Empty);
+  39 |     }
+  40 | 
+
+=== 70-112 ===
+  70 |     public void RenderService(NeedSnapshot need)
+  71 |     {
+  72 |         lastSnapshot = need;
+  73 |         UpdateProgress(need.Completed, need.Total, currentStatus == NeedStatus.BOTTLENECK);
+  74 |         string status = $"Smooth · {need.InService} / {need.SeatProgress.Count} seats";
+  75 |         if (need.Waiting > 0) status = $"{need.InService} / {need.SeatProgress.Count} seats · {need.Waiting} waiting";
+  76 |         bool alert = currentStatus == NeedStatus.BOTTLENECK || currentStatus == NeedStatus.RECOVERING;
+  77 |         bool satisfied = currentStatus == NeedStatus.SATISFIED;
+  78 |         Color color = currentStatus == NeedStatus.BOTTLENECK ? warningBarColor
+  79 |             : currentStatus == NeedStatus.RECOVERING ? recoveringColor : normalBarColor;
+  80 |         // Keep the existing single-line detail area and narrow progress counter.
+  81 |         if (currentStatus == NeedStatus.BOTTLENECK) status = $"Queue growing · {need.Waiting} waiting";
+  82 |         else if (currentStatus == NeedStatus.RECOVERING) status = $"Catching up · {need.Waiting} waiting";
+  83 |         else if (satisfied) status = "Satisfied";
+  84 |         SetWarning(true, status);
+  85 |         if (progressBarFill != null) progressBarFill.color = color;
+  86 |         if (progressText != null)
+  87 |         {
+  88 |             progressText.text = $"{need.Completed} / {need.Total}";
+  89 |             progressText.color = normalTextColor;
+  90 |         }
+  91 |         if (warningText != null) warningText.color = alert ? color : detailTextColor;
+  92 |         if (warningIcon != null)
+  93 |         {
+  94 |             warningIcon.gameObject.SetActive(alert);
+  95 |             warningIcon.color = color;
+  96 |         }
+  97 |     }
+  98 | 
+  99 |     public void SetStatus(NeedStatus status)
+ 100 |     {
+ 101 |         currentStatus = status;
+ 102 |         if (lastSnapshot != null) RenderService(lastSnapshot);
+ 103 |     }
+ 104 | 
+ 105 |     private void SetWarning(bool active, string message)
+ 106 |     {
+ 107 |         if (warningContainer != null)
+ 108 |             warningContainer.SetActive(active);
+ 109 | 
+ 110 |         if (warningText != null)
+ 111 |             warningText.text = message;
+ 112 |     }
