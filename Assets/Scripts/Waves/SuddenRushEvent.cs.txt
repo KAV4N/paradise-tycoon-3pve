@@ -1,0 +1,15 @@
+Assets/Scripts/Waves/SuddenRushEvent.cs
+Vstup do BOOST cez oznam
+
+=== 144-154 ===
+ 144 |     private void MoveHere()
+ 145 |     {
+ 146 |         if (gameState.State != GameState.WAVE_ACTIVE || target == null || !buildings.HasFreeWorkerSlot(target)) return;
+ 147 |         workers.OpenForTarget(target);
+ 148 |         Dismiss();
+ 149 |     }
+ 150 |     private void Boost()
+ 151 |     {
+ 152 |         if (gameState.State == GameState.WAVE_ACTIVE && target != null && services.TryActivateBoost(target.needType)) Dismiss();
+ 153 |     }
+ 154 |     private void Dismiss() { dismissed = true; if (prompt != null) prompt.SetActive(false); }

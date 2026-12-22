@@ -1,0 +1,24 @@
+Assets/Scripts/Buildings/PT3-352/BuildingSystem.WorkerMarkers.cs
+Aktualizácia sivého stavu spolu s Worker indikátormi
+
+=== 10-22 ===
+  10 |     private Sprite workerMarkerSprite;
+  11 | 
+  12 |     // [PT3-349, PT3-352] Zmenené: Zdieľané prepočítanie vizuálneho stavu mapy po zmene modelu.
+  13 |     private void RefreshBuildingIndicators()
+  14 |     {
+  15 |         foreach (var b in buildings)
+  16 |         {
+  17 |             if (b == null) continue;
+  18 |             RefreshLockedBuildingArt(b);
+  19 |             RefreshWorkerMarker(b);
+  20 |         }
+  21 |         Refresh();
+  22 |     }
+
+=== 56-60 ===
+  56 |     private void ReleaseBuildingIndicators()
+  57 |     {
+  58 |         if (workerMarkerSprite != null) Destroy(workerMarkerSprite);
+  59 |         if (lockedBuildingMaterial != null) Destroy(lockedBuildingMaterial);
+  60 |     }
