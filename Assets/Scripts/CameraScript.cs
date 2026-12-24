@@ -1,7 +1,9 @@
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.InputSystem;
 using UnityEngine.InputSystem.EnhancedTouch;
+using UnityEngine.UI;
 using Touch = UnityEngine.InputSystem.EnhancedTouch.Touch;
 using TouchPhase = UnityEngine.InputSystem.TouchPhase;
 
@@ -30,6 +32,12 @@ public class MobileCameraController : MonoBehaviour
     private bool pinching;
     private float lastPinchDistance;
     private bool touchBlockedByUI;
+    // [PT3-348] Zmenené: Kamera a tap na budovu zdieľajú prah posunu aj informáciu o pinch geste.
+    internal static float PanThresholdSquared => Mathf.Pow(Mathf.Max(10f, Screen.height * 0.016f), 2f);
+    internal static int MultiTouchSequence { get; private set; }
+    private readonly List<RaycastResult> pointerHits = new();
+    private bool multipleTouches;
+    private bool panStarted;
 
     void Awake()
     {
@@ -61,16 +69,22 @@ public class MobileCameraController : MonoBehaviour
 
         if (touchCount >= 2)
         {
+            if (!multipleTouches) MultiTouchSequence++;
+            multipleTouches = true;
             dragging = false;
             HandlePinch();
         }
         else if (touchCount == 1)
         {
+            if (multipleTouches && Touch.activeTouches[0].phase != TouchPhase.Began)
+                touchBlockedByUI = ignoreUI && IsOverUI(Touch.activeTouches[0].screenPosition);
+            multipleTouches = false;
             pinching = false;
             HandleTouchDrag(Touch.activeTouches[0]);
         }
         else
         {
+            multipleTouches = false;
             pinching = false;
             HandleMouse();
         }
@@ -92,7 +106,7 @@ public class MobileCameraController : MonoBehaviour
         switch (t.phase)
         {
             case TouchPhase.Began:
-                touchBlockedByUI = ignoreUI && IsOverUI(t.touchId);
+                touchBlockedByUI = ignoreUI && IsOverUI(t.screenPosition);
                 if (touchBlockedByUI) return;
                 BeginDrag(t.screenPosition);
                 break;
@@ -122,7 +136,7 @@ public class MobileCameraController : MonoBehaviour
 
         if (!pinching)
         {
-            if (ignoreUI && (IsOverUI(t0.touchId) || IsOverUI(t1.touchId))) return;
+            if (ignoreUI && (IsOverUI(t0.screenPosition) || IsOverUI(t1.screenPosition))) return;
 
             pinching = true;
             lastPinchDistance = distance;
@@ -151,7 +165,7 @@ public class MobileCameraController : MonoBehaviour
 
         float rawScroll = mouse.scroll.ReadValue().y;
         float scroll = Mathf.Abs(rawScroll) > 0.01f ? Mathf.Sign(rawScroll) : 0f;
-        if (Mathf.Abs(scroll) > 0.01f && !(ignoreUI && IsOverUI(-1)))
+        if (Mathf.Abs(scroll) > 0.01f && !(ignoreUI && IsOverUI(mousePos)))
         {
             float newSize = cam.orthographicSize * (1f - scroll * scrollSensitivity);
             ZoomAt(mousePos, newSize);
@@ -159,7 +173,7 @@ public class MobileCameraController : MonoBehaviour
 
         if (mouse.leftButton.wasPressedThisFrame)
         {
-            touchBlockedByUI = ignoreUI && IsOverUI(-1);
+            touchBlockedByUI = ignoreUI && IsOverUI(mousePos);
             if (!touchBlockedByUI) BeginDrag(mousePos);
         }
         else if (mouse.leftButton.isPressed && dragging)
@@ -179,12 +193,19 @@ public class MobileCameraController : MonoBehaviour
     void BeginDrag(Vector2 screenPos)
     {
         dragging = true;
+        panStarted = false;
         lastDragScreenPos = screenPos;
         velocity = Vector3.zero;
     }
 
     void Drag(Vector2 screenPos)
     {
+        if (!panStarted)
+        {
+            if ((screenPos - lastDragScreenPos).sqrMagnitude < PanThresholdSquared) return;
+            panStarted = true;
+        }
+
         Vector3 before = cam.ScreenToWorldPoint(lastDragScreenPos);
         Vector3 after = cam.ScreenToWorldPoint(screenPos);
         Vector3 delta = before - after;
@@ -254,12 +275,13 @@ public class MobileCameraController : MonoBehaviour
         transform.position = p;
     }
 
-    static bool IsOverUI(int pointerId)
+    // [PT3-348] Zmenené: Raycast rozlišuje Canvas od kolízie budovy na mape.
+    bool IsOverUI(Vector2 position)
     {
-        if (EventSystem.current == null) return false;
-        return pointerId >= 0
-            ? EventSystem.current.IsPointerOverGameObject(pointerId)
-            : EventSystem.current.IsPointerOverGameObject();
+        var eventSystem = EventSystem.current;
+        if (eventSystem == null) return false;
+        eventSystem.RaycastAll(new PointerEventData(eventSystem) { position = position }, pointerHits);
+        return pointerHits.Count > 0 && pointerHits[0].module is GraphicRaycaster;
     }
 
 #if UNITY_EDITOR

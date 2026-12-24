@@ -72,6 +72,9 @@ public class GameStateManager : MonoBehaviour
         catch (Exception exception) { Debug.LogError("Wave rewards: " + exception.Message, this); enabled = false; return; }
         ready = true;
         buildings.BindBoostSource(services);
+        // [PT3-351, PT3-352] Zmenené: Zapoj importovaný HUD pred prvým vykreslením vlny.
+        waveUI.BindPreparation(preparationUI);
+        waveUI.BindStaff(buildings);
         buildings.BoostRequested += OnBoostRequested;
         states.Changed += ApplyState;
         waveUI.StartWaveRequested += StartWave;
@@ -224,8 +227,10 @@ public class GameStateManager : MonoBehaviour
         bool canUpgrade = state == GameState.AWAITING_WAVE || state == GameState.UPGRADE;
         buildings.SetWaveActive(!canUpgrade);
         buildings.SetBoostAllowed(state == GameState.WAVE_ACTIVE);
-        waveUI.ApplyGameState(state, waveNumber, allComplete);
+        // [PT3-352] Zmenené: Z mapy a Needs možno otvoriť Staff počas obsluhy.
+        buildings.SetWorkerAllocationAvailable(state == GameState.WAVE_ACTIVE || state == GameState.WAVE_PAUSED);
         preparationUI.ApplyState(state, allComplete);
+        waveUI.ApplyGameState(state, waveNumber, allComplete);
         if (ship != null) ship.SetPaused(state == GameState.WAVE_PAUSED); // SHIP: freeze ship while paused
         RenderResultScreens(state);
         StateChanged?.Invoke(state);

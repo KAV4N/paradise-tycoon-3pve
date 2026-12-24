@@ -8,7 +8,8 @@ using UnityEngine.UI;
 // Put this script on the OUTER "EscMenu" object (it must stay active; the panel is toggled).
 // Spawns no UI: it only uses the references you assign in the Inspector.
 [AddComponentMenu("UI/Pause Menu (Esc Menu)")]
-public sealed class PauseMenu : MonoBehaviour
+// [PT3-359] Zmenené: Potvrdenie resetu má vlastný panel v Settings.
+public sealed partial class PauseMenu : MonoBehaviour
 {
     private const string MusicKey = "MusicVolume";
     private const string TimeScaleKey = "TimeScale";
@@ -55,6 +56,7 @@ public sealed class PauseMenu : MonoBehaviour
             return;
         }
 
+        ConfigureSettingsLayout(); // [PT3-359] Zmenené: Settings používa referenčné rozloženie a ovládanie.
         float volume = Mathf.Clamp01(PlayerPrefs.GetFloat(MusicKey, 0.5f));
         int savedScale = Mathf.Clamp(PlayerPrefs.GetInt(TimeScaleKey, 1), MinTimeScale, MaxTimeScale);
         bool showFps = PlayerPrefs.GetInt(ShowFpsKey, 1) == 1;
@@ -109,6 +111,7 @@ public sealed class PauseMenu : MonoBehaviour
     public void Close()
     {
         if (!IsPaused) return;
+        if (DismissResetConfirmation()) return; // [PT3-359] Zmenené: Android Back najprv zruší potvrdenie.
         SetTimeScale(resumeTimeScale);
         IsPaused = false;
         menuPanel.SetActive(false);
@@ -155,12 +158,15 @@ public sealed class PauseMenu : MonoBehaviour
 
     private void ApplyShowFps(bool show)
     {
+        RefreshSettingsSwitch(show);
         // Disables only the text component, never the object, so FPS_MAX keeps running.
         if (fpsCounter != null && fpsCounter.fps_text != null) fpsCounter.fps_text.enabled = show;
     }
 
     private void OnDestroy()
     {
+        if (resetConfirmation != null) Destroy(resetConfirmation); // [PT3-359] Zmenené: Dialóg patrí aktuálnej scéne.
+        if (settingsOverlay != null) Destroy(settingsOverlay);
         if (musicSlider != null) musicSlider.onValueChanged.RemoveListener(OnMusicSlider);
         if (timeScaleSlider != null) timeScaleSlider.onValueChanged.RemoveListener(OnTimeScaleSlider);
         if (showFpsToggle != null) showFpsToggle.onValueChanged.RemoveListener(OnShowFpsToggle);

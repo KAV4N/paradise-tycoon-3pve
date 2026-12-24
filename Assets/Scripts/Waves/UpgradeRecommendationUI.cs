@@ -4,11 +4,10 @@ using UnityEngine;
 using UnityEngine.Events;
 using UnityEngine.UI;
 
-// S5 - Recommended investment. Scene-authored presentation: spawns nothing, only fills the
-// references you assign. Every text is optional except the building name and the two buttons.
-// Keep this component on an object that stays ACTIVE; the panel to show/hide is "Root".
+// S5 - Smart Tip. The scene supplies the initial panel and artwork.
+// The component creates the landscape panel once per scene in play mode.
 [AddComponentMenu("Waves/Upgrade Recommendation UI (S5)")]
-public sealed class UpgradeRecommendationUI : MonoBehaviour
+public sealed partial class UpgradeRecommendationUI : MonoBehaviour
 {
     [Serializable]
     public struct BuildingIcon
@@ -60,6 +59,7 @@ public sealed class UpgradeRecommendationUI : MonoBehaviour
 
     private void OnDestroy()
     {
+        if (referenceRoot != null) Destroy(referenceRoot);
         if (!bound) return;
         if (upgradeNowButton != null) upgradeNowButton.onClick.RemoveListener(upgradeAction);
         if (laterButton != null) laterButton.onClick.RemoveListener(laterAction);
@@ -67,7 +67,8 @@ public sealed class UpgradeRecommendationUI : MonoBehaviour
 
     private void Bind()
     {
-        if (bound || upgradeNowButton == null || laterButton == null) return;
+        if (bound || !Application.isPlaying || root == null || upgradeNowButton == null || laterButton == null) return;
+        ConfigureSmartTipLayout();
         bound = true;
         upgradeAction = () => UpgradeNowRequested?.Invoke();
         laterAction = () => LaterRequested?.Invoke();
@@ -83,18 +84,19 @@ public sealed class UpgradeRecommendationUI : MonoBehaviour
 
         buildingNameText.text = offer.Building.displayName;
         Set(reasonText, reason);
-        ShowIcon(offer.Building.id);
+        ShowIcon(offer.Building);
 
         Set(levelBeforeText, $"Lv {offer.LevelBefore}");
         Set(levelAfterText, $"Lv {offer.LevelAfter}");
         Set(seatsBeforeText, offer.SeatsBefore.ToString());
-        Set(seatsAfterText, offer.SeatsAfter.ToString());
+        int extraSeats = offer.SeatsAfter - offer.SeatsBefore;
+        Set(seatsAfterText, extraSeats > 0 ? $"{offer.SeatsAfter} (+{extraSeats})" : offer.SeatsAfter.ToString());
         Set(workerSlotsBeforeText, offer.WorkerSlotsBefore.ToString());
         Set(workerSlotsAfterText, offer.WorkerSlotsAfter.ToString());
 
         Set(priceText, !offer.IsConfigured ? "Price not configured" :
             offer.MaterialCost > 0 ? $"{offer.CoinCost} Coins + {offer.MaterialCost} Materials" : $"{offer.CoinCost} Coins");
-        Set(resortValueGainText, $"+{offer.ResortValueGain}");
+        Set(resortValueGainText, $"Resort Value +{offer.ResortValueGain}");
 
         string status = "";
         if (!offer.IsConfigured) status = "Materials cost must be configured before purchase";
@@ -118,15 +120,21 @@ public sealed class UpgradeRecommendationUI : MonoBehaviour
         if (root != null) root.SetActive(false);
     }
 
-    private void ShowIcon(string buildingId)
+    private void ShowIcon(BuildingSystem.Building building)
     {
         if (buildingIcon == null) return;
-        Sprite found = null;
-        if (icons != null)
+        var found = ResortArtwork.Illustration(building);
+        if (found == null && icons != null)
+        {
             foreach (var entry in icons)
-                if (entry.buildingId == buildingId) { found = entry.sprite; break; }
+            {
+                if (entry.buildingId != building.id) continue;
+                found = entry.sprite;
+                break;
+            }
+        }
         buildingIcon.sprite = found;
-        buildingIcon.gameObject.SetActive(found != null);
+        buildingIcon.enabled = found != null;
     }
 
     private static void Set(TMP_Text target, string value)

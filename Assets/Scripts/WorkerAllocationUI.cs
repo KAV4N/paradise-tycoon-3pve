@@ -8,7 +8,8 @@ using UnityEngine.UI;
 //
 // The UI is made by you in the scene; this script only uses the references you assign
 // and creates missing mobile layout helpers (scroll, global hire, side-by-side specialists) if omitted.
-public sealed class WorkerAllocationUI : MonoBehaviour
+// [PT3-356] Zmenené: Landscape rozloženie je súčasťou triedy WorkerAllocationUI.
+public sealed partial class WorkerAllocationUI : MonoBehaviour
 {
     [Header("Model")]
     [Tooltip("Leave empty to find BuildingSystem automatically.")]
@@ -41,7 +42,11 @@ public sealed class WorkerAllocationUI : MonoBehaviour
     [SerializeField] private Color targetColor = new Color(0.12f, 0.45f, 0.30f);
 
     [Header("Texts")]
-    [SerializeField] private string moveHint = "Moving a Worker from {0}. Tap a building with a free slot, a full building to switch, or the same one to cancel.";
+    [SerializeField] private string moveHint = "Moving a Worker from {0}. Tap Move here to transfer them, or Cancel to stop.";
+
+    private static readonly Color PickWorkerColor = new Color32(45, 93, 154, 255);
+    private static readonly Color MoveWorkerColor = new Color32(33, 113, 67, 255);
+    private static readonly Color DisabledWorkerActionColor = new Color32(101, 122, 124, 255);
 
     private readonly List<WorkerAllocationRow> rows = new List<WorkerAllocationRow>();
     private RectTransform specialistContainer;
@@ -80,7 +85,7 @@ public sealed class WorkerAllocationUI : MonoBehaviour
         if (buildingSystem == null)
         {
 #if UNITY_2023_1_OR_NEWER
-            buildingSystem = FindFirstObjectByType<BuildingSystem>();
+            buildingSystem = FindAnyObjectByType<BuildingSystem>();
 #else
             buildingSystem = FindObjectOfType<BuildingSystem>();
 #endif
@@ -92,11 +97,18 @@ public sealed class WorkerAllocationUI : MonoBehaviour
 
     private void SetCanvasVisible(bool visible)
     {
+        // [PT3-356] Zmenené: Karta a prekrytie Staff sa zobrazujú spolu.
+        if (staffOverlay != null) staffOverlay.SetActive(visible);
         if (s3Panel != null)
             s3Panel.SetActive(visible);
     }
 
-    private bool CanvasVisible => s3Panel != null && s3Panel.activeSelf;
+    private bool CanvasVisible => s3Panel != null && s3Panel.activeInHierarchy;
+
+    private void OnDestroy()
+    {
+        if (staffOverlay != null) Destroy(staffOverlay);
+    }
 
     private void OnEnable()
     {
@@ -140,7 +152,8 @@ public sealed class WorkerAllocationUI : MonoBehaviour
 
         SetCanvasVisible(true);
         Rebuild();
-        if (scrollRect != null) scrollRect.verticalNormalizedPosition = 1f;
+        // [PT3-352] Zmenené: Otvorenie z budovy alebo potreby zobrazí jej riadok.
+        ScrollToBuilding(preselected);
     }
 
     public void OpenForTarget(BuildingSystem.Building target)
@@ -149,12 +162,14 @@ public sealed class WorkerAllocationUI : MonoBehaviour
         Open(null);
         requestedDestination = target;
         Rebuild();
+        ScrollToBuilding(target);
     }
 
     public void Close()
     {
         requestedDestination = null;
         source = null;
+        if (buildingSystem != null) buildingSystem.CloseBoost();
         SetCanvasVisible(false);
     }
 
@@ -242,18 +257,24 @@ public sealed class WorkerAllocationUI : MonoBehaviour
 
             var row = Instantiate(rowPrefab, rowContainer);
             row.gameObject.SetActive(true);
-            ApplyMobileRowLayout(row);
+            if (staffOverlay != null) StyleLandscapeRow(row, b);
+            else ApplyMobileRowLayout(row);
             rows.Add(row);
             Fill(row, b);
         }
 
+        if (specialistsSection != null) specialistsSection.SetActive(CanShop);
         RefreshSpecialists();
 
         if (titleText != null)
-            titleText.text = CanShop ? "STAFF - HIRE & ASSIGN" : "WORKER ALLOCATION";
+            titleText.text = CanShop ? "HIRE & ASSIGN" : "STAFF";
 
         if (summaryText != null)
-            summaryText.text = $"Workers: {buildingSystem.TotalWorkers}/{buildingSystem.WorkerCap()}   |   Slots: {buildingSystem.TotalWorkerSlots()}";
+        {
+            int totalWorkers = buildingSystem.TotalWorkers;
+            int freeSlots = Mathf.Max(0, buildingSystem.TotalWorkerSlots() - totalWorkers);
+            summaryText.text = $"Workers {totalWorkers} / {buildingSystem.WorkerCap()}   Free slots {freeSlots}";
+        }
 
         if (hintText != null)
             hintText.text = lastFrom != null && lastTo != null
@@ -272,45 +293,54 @@ public sealed class WorkerAllocationUI : MonoBehaviour
 
         bool isSource = source == b;
         bool canReceive = source != null && !isSource && buildingSystem.CanAddWorker(b);
-        bool canPick = source == null && workers > 0;
-        bool canSwapSource = source != null && !isSource && !canReceive && workers > 0;
-
-        if (row.nameText != null) row.nameText.text = $"{b.displayName} (Lv {b.level})";
-        if (row.countText != null) row.countText.text = $"Workers {workers}/{slots}";
+        if (row.nameText != null) row.nameText.text = $"{b.displayName} · Lv {b.level}";
+        if (row.countText != null) row.countText.text = $"{(workers > 0 ? "Staffed" : "Unstaffed")} {workers} / {slots}";
         if (row.speedText != null) row.speedText.text = $"Service {percent}%";
 
-        if (row.actionText != null)
+        // [PT3-356] Zmenené: Stavy obsadenia, výkonu a presunu sú viditeľné v každom riadku.
+        if (row.occupancyFill != null)
         {
-            row.actionText.text =
-                requestedDestination != null ? (b == requestedDestination ? "TARGET" : workers > 0 ? "MOVE WORKER" : "NO WORKER") :
-                isSource ? "CANCEL MOVE" :
-                canReceive ? "MOVE HERE" :
-                canSwapSource ? "FULL - PICK" :
-                "PICK";
+            row.occupancyFill.color = workers > 0 ? LandscapePanel.Green : LandscapePanel.Gold;
+            float occupancy = workers > 0 && slots > 0 ? (float)workers / slots : CanShop ? 0f : 1f;
+            LandscapePanel.Progress(row.occupancyFill, occupancy);
         }
+        if (row.serviceProgress != null)
+        {
+            row.serviceProgress.color = workers > 0 ? LandscapePanel.Green : LandscapePanel.Gold;
+            LandscapePanel.Progress(row.serviceProgress, percent / 100f);
+        }
+
+        var workerAction = (Label: "Empty", Color: DisabledWorkerActionColor, Enabled: false);
+        if (requestedDestination != null)
+        {
+            if (b == requestedDestination) workerAction = ("Destination", DisabledWorkerActionColor, false);
+            else if (workers > 0) workerAction = ("Move Worker", MoveWorkerColor, true);
+            else workerAction = ("No Worker", DisabledWorkerActionColor, false);
+        }
+        else if (isSource) workerAction = ("Cancel", LandscapePanel.Red, true);
+        else if (canReceive) workerAction = ("Move here", MoveWorkerColor, true);
+        else if (workers > 0) workerAction = ("Pick Worker", PickWorkerColor, true);
+
+        if (row.actionText != null) row.actionText.text = workerAction.Label;
 
         bool disabled = source != null && !isSource && !canReceive && workers <= 0;
         if (row.rowImage != null)
-            row.rowImage.color = disabled ? new Color(0.07f, 0.12f, 0.14f, 0.95f) : normalColor;
-        if (row.selectionOutline != null)
+            row.rowImage.color = staffOverlay != null
+                ? (disabled ? LandscapePanel.Sand : Color.white)
+                : (disabled ? new Color(0.07f, 0.12f, 0.14f, 0.95f) : normalColor);
+        // [PT3-356] Zmenené: Farebný obrys ostáva iba v pôvodnom rozložení bez landscape karty.
+        if (staffOverlay == null && row.selectionOutline != null)
         {
-            row.selectionOutline.enabled = isSource || canReceive;
+            row.selectionOutline.enabled = isSource || canReceive || b == requestedDestination;
             row.selectionOutline.effectColor = isSource ? sourceColor : targetColor;
         }
         if (isSource) ShowPreview(row, b, -1);
 
         if (row.button != null)
         {
-            bool interactable = isSource || canReceive || canPick || canSwapSource;
-            row.button.interactable = interactable;
+            row.button.interactable = workerAction.Enabled;
             if (row.button.gameObject != row.gameObject && row.button.image != null)
-            {
-                row.button.image.color =
-                    isSource ? sourceColor :
-                    canReceive ? targetColor :
-                    interactable ? new Color(0.16f, 0.42f, 0.52f, 1f) :
-                    new Color(0.10f, 0.16f, 0.20f, 0.70f);
-            }
+                row.button.image.color = workerAction.Color;
             var captured = b;
             row.button.onClick.AddListener(() => OnRowClicked(captured));
         }
@@ -320,6 +350,21 @@ public sealed class WorkerAllocationUI : MonoBehaviour
 
     private void FillHiring(WorkerAllocationRow row, BuildingSystem.Building b)
     {
+        // [PT3-349, PT3-356] Zmenené: Počas vlny ponúkni v Staff samostatný panel BOOST.
+        if (!CanShop && staffOverlay != null)
+        {
+            if (row.hireWorkerButton != null)
+            {
+                bool hasBoost = buildingSystem.CanOpenBoost(b);
+                row.hireWorkerButton.gameObject.SetActive(hasBoost);
+                row.hireWorkerButton.interactable = hasBoost;
+                if (row.hireWorkerText != null) row.hireWorkerText.text = "Boost";
+                if (hasBoost) row.hireWorkerButton.onClick.AddListener(() => buildingSystem.OpenBoost(b));
+            }
+            if (row.hireManagerButton != null) row.hireManagerButton.gameObject.SetActive(false);
+            return;
+        }
+
         bool workerAllowed = CanShop && buildingSystem.CanHireWorker(b, out _);
         bool managerAllowed = CanShop && buildingSystem.CanHireManager(b, out _);
 
@@ -330,7 +375,7 @@ public sealed class WorkerAllocationUI : MonoBehaviour
             row.hireWorkerButton.onClick.AddListener(() => Hire(b, false));
         }
         if (row.hireWorkerText != null)
-            row.hireWorkerText.text = $"Hire Worker\n{buildingSystem.NextWorkerHireCost():N0} Coins";
+            row.hireWorkerText.text = $"Hire Worker · {buildingSystem.NextWorkerHireCost():N0} Coins";
         if (row.workerUnavailableText != null)
             row.workerUnavailableText.gameObject.SetActive(false);
 
@@ -343,8 +388,8 @@ public sealed class WorkerAllocationUI : MonoBehaviour
         }
         if (row.hireManagerText != null)
             row.hireManagerText.text = b.hasManager
-                ? $"{managerTitle}\nHired"
-                : $"Hire {managerTitle}\n{buildingSystem.managerHireCost:N0} Coins";
+                ? $"{managerTitle} · Hired"
+                : $"Hire {managerTitle} · {buildingSystem.managerHireCost:N0} Coins";
         if (row.managerUnavailableText != null)
             row.managerUnavailableText.gameObject.SetActive(false);
     }
@@ -401,7 +446,9 @@ public sealed class WorkerAllocationUI : MonoBehaviour
         layoutInitialized = true;
 
         EnsureScrollRect();
-        EnsureSpecialistButtons();
+        ConfigureLandscapeLayout();
+        if (staffOverlay != null) BuildSpecialistsFooter();
+        else EnsureSpecialistButtons();
     }
 
     private void EnsureScrollRect()

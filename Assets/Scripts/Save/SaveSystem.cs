@@ -2,6 +2,7 @@ using System;
 using System.Collections;
 using System.IO;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 
 // Local save system. Stores everything as JSON in Application.persistentDataPath:
 //  * economy: currencies, Resort Value, Reputation, buildings, Workers, specialists, decorations
@@ -41,6 +42,7 @@ public sealed class SaveSystem : MonoBehaviour
     private GameStateManager waves;
     private SuddenRushEvent rushEvent;
     private bool loaded;     // never save before the initial load finished (would overwrite the save)
+    private bool deletedThisSession;
     private bool dirty;
     private float timer;
     private float changeTimer = -1f; // < 0 = no change waiting to be saved
@@ -56,10 +58,19 @@ public sealed class SaveSystem : MonoBehaviour
     // ---------------------------------------------------------------- bootstrap
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
-    private static void Bootstrap()
+    private static void RegisterBootstrap()
     {
-        if (FindFirstObjectByType<SaveSystem>() != null) return;
-        if (FindFirstObjectByType<BuildingSystem>() == null) return; // not a game scene
+        SceneManager.sceneLoaded -= Bootstrap;
+        SceneManager.sceneLoaded += Bootstrap;
+        EnsureInstance();
+    }
+
+    private static void Bootstrap(Scene scene, LoadSceneMode mode) => EnsureInstance();
+
+    private static void EnsureInstance()
+    {
+        if (Instance != null || FindAnyObjectByType<SaveSystem>() != null) return;
+        if (FindAnyObjectByType<BuildingSystem>() == null) return; // not a game scene
         new GameObject("SaveSystem").AddComponent<SaveSystem>();
     }
 
@@ -84,6 +95,7 @@ public sealed class SaveSystem : MonoBehaviour
         // Let every other Start() run first (HUD, starting workers, wave manager).
         yield return null;
         yield return null;
+        if (deletedThisSession) yield break;
 
         Load();
         loaded = true;
@@ -274,16 +286,33 @@ public sealed class SaveSystem : MonoBehaviour
     // ---------------------------------------------------------------- utility
 
     // Wipes the save. Call it from a "New Game" button; restart the scene afterwards.
-    public static void DeleteSave()
+    public static void DeleteSave() => TryDeleteSave();
+
+    public static bool TryDeleteSave()
     {
-        foreach (var path in new[] { SavePath, BackupPath, TempPath })
+        try
         {
-            try { if (File.Exists(path)) File.Delete(path); }
-            catch (Exception e) { Debug.LogWarning("[Save] Delete failed: " + e.Message); }
+            // Delete the primary save last so a cleanup failure can leave it available.
+            File.Delete(TempPath);
+            File.Delete(BackupPath);
+            File.Delete(SavePath);
+        }
+        catch (Exception e)
+        {
+            Debug.LogError("[Save] Delete failed: " + e.Message);
+            return false;
         }
 
-        if (Instance != null) { Instance.loaded = false; Instance.dirty = false; Instance.changeTimer = -1f; }
+        if (Instance != null)
+        {
+            Instance.deletedThisSession = true;
+            Instance.loaded = false;
+            Instance.dirty = false;
+            Instance.changeTimer = -1f;
+        }
+
         Debug.Log("[Save] Save deleted.");
+        return true;
     }
 
     [ContextMenu("Save now")] private void SaveNow() { Save(); }

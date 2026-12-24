@@ -4,11 +4,10 @@ using UnityEngine;
 using UnityEngine.Events;
 using UnityEngine.UI;
 
-// S4 - Wave Complete. Scene-authored presentation: this script spawns nothing, it only fills
-// the references you assign in the Inspector. Keep this component on an object that stays
-// ACTIVE (not on the panel itself); the panel to show/hide is the "Root" reference.
+// S4 - Wave Complete. The scene supplies the initial panel and artwork.
+// The component creates the landscape panel once per scene in play mode.
 [AddComponentMenu("Waves/Wave Complete UI (S4)")]
-public sealed class WaveCompleteUI : MonoBehaviour
+public sealed partial class WaveCompleteUI : MonoBehaviour
 {
     [Header("Panel")]
     [Tooltip("The S4 panel that is shown / hidden. Must be a different object than the one holding this script, or at least a child that can be disabled.")]
@@ -77,6 +76,7 @@ public sealed class WaveCompleteUI : MonoBehaviour
 
     private void OnDestroy()
     {
+        if (referenceRoot != null) Destroy(referenceRoot);
         if (!bound) return;
         if (continueButton != null) continueButton.onClick.RemoveListener(continueAction);
         if (wentWellButton != null) wentWellButton.onClick.RemoveListener(wentWellAction);
@@ -86,7 +86,8 @@ public sealed class WaveCompleteUI : MonoBehaviour
     // Safe to call from anywhere, even when this object was inactive during Awake.
     private void Bind()
     {
-        if (bound || continueButton == null) return;
+        if (bound || !Application.isPlaying || root == null || continueButton == null) return;
+        ConfigureResultLayout();
         bound = true;
         continueAction = () =>
         {
@@ -106,25 +107,25 @@ public sealed class WaveCompleteUI : MonoBehaviour
         Bind();
         if (result == null || root == null) return;
 
-        if (titleText != null) titleText.text = $"WAVE {result.WaveNumber} COMPLETE";
+        if (titleText != null) titleText.text = $"WAVE {result.WaveNumber} COMPLETE!";
         ShowStars(result.Stars);
-        if (ratingText != null) ratingText.text = $"{result.Stars} / {starImages.Length}";
+        if (ratingText != null) ratingText.text = $"{result.Stars} / {starImages.Length} stars";
 
         guestsServedText.text = result.Customers.ToString();
         satisfactionText.text = $"{result.Satisfaction:F0}%";
-        if (satisfactionFill != null) satisfactionFill.fillAmount = Mathf.Clamp01((float)(result.Satisfaction / 100.0));
+        LandscapePanel.Progress(satisfactionFill, (float)(result.Satisfaction / 100.0));
 
         energyText.text = $"+{result.Energy}";
         coinsText.text = $"+{result.Coins}";
         reputationText.text = $"+{result.Reputation}";
-        if (materialsText != null) materialsText.text = $"+{result.Materials}";
+        if (materialsText != null) materialsText.text = $"Materials +{result.Materials}";
         if (materialsRow != null) materialsRow.SetActive(result.Materials > 0);
         resortValueText.text = $"+{result.ResortValue}";
         perfectStayRoot.SetActive(result.Perfect);
         wentWellText.text = FormatWentWell(result);
         improvementText.text = FormatImprovement(result);
-        wentWellContent.SetActive(false);
-        improvementContent.SetActive(false);
+        wentWellContent.SetActive(true);
+        improvementContent.SetActive(true);
         continueButton.interactable = true;
 
         root.SetActive(true);

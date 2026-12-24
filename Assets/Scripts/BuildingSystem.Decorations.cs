@@ -29,10 +29,11 @@ public partial class BuildingSystem
         public bool isNoDecoration;
         public DecorationItem item;
         public Image previewImage;
-        public TMP_Text titleText;
+        public LayoutElement size;
         public Button actionButton;
         public Image actionButtonImage;
         public TMP_Text actionButtonText;
+        public Image gemIcon;
     }
 
     private const string DecorationSlotId = "Construction";
@@ -46,11 +47,11 @@ public partial class BuildingSystem
     [Header("Decorations - Gems (TUNING)")]
     public DecorationItem[] decorations =
     {
-        new DecorationItem { id = "decor1", displayName = "Decor 1", gemCost = 10, placementScale = 1f },
-        new DecorationItem { id = "decor2", displayName = "Decor 2", gemCost = 15, placementScale = 1f },
-        new DecorationItem { id = "decor3", displayName = "Decor 3", gemCost = 20, placementScale = 1f },
-        new DecorationItem { id = "decor4", displayName = "Decor 4", gemCost = 25, placementScale = 1f },
-        new DecorationItem { id = "decor5", displayName = "Decor 5", gemCost = 30, placementScale = 1f }
+        new DecorationItem { id = "decor1", displayName = "Surfboards", gemCost = 10, placementScale = 1f },
+        new DecorationItem { id = "decor2", displayName = "Sand Castle", gemCost = 15, placementScale = 1f },
+        new DecorationItem { id = "decor3", displayName = "Tiki Totem", gemCost = 20, placementScale = 1f },
+        new DecorationItem { id = "decor4", displayName = "Coconut Statue", gemCost = 25, placementScale = 1f },
+        new DecorationItem { id = "decor5", displayName = "Tropical Urn", gemCost = 30, placementScale = 1f }
     };
 
     [SerializeField, HideInInspector] private string placedDecorationId;
@@ -65,6 +66,8 @@ public partial class BuildingSystem
     private GameObject decorationOverlay;
     private RectTransform decorationContent;
     private ScrollRect decorationScrollRect;
+    private HorizontalLayoutGroup decorationCardLayout;
+    private float decorationViewportWidth;
     private readonly List<DecorationCardView> decorationCards = new List<DecorationCardView>();
 
     private void BindDecorationSlot(BuildingSlot slot)
@@ -95,11 +98,11 @@ public partial class BuildingSystem
         {
             decorations = new[]
             {
-                new DecorationItem { id = "decor1", displayName = "Decor 1", gemCost = 10, placementScale = 1f },
-                new DecorationItem { id = "decor2", displayName = "Decor 2", gemCost = 15, placementScale = 1f },
-                new DecorationItem { id = "decor3", displayName = "Decor 3", gemCost = 20, placementScale = 1f },
-                new DecorationItem { id = "decor4", displayName = "Decor 4", gemCost = 25, placementScale = 1f },
-                new DecorationItem { id = "decor5", displayName = "Decor 5", gemCost = 30, placementScale = 1f }
+                new DecorationItem { id = "decor1", displayName = "Surfboards", gemCost = 10, placementScale = 1f },
+                new DecorationItem { id = "decor2", displayName = "Sand Castle", gemCost = 15, placementScale = 1f },
+                new DecorationItem { id = "decor3", displayName = "Tiki Totem", gemCost = 20, placementScale = 1f },
+                new DecorationItem { id = "decor4", displayName = "Coconut Statue", gemCost = 25, placementScale = 1f },
+                new DecorationItem { id = "decor5", displayName = "Tropical Urn", gemCost = 30, placementScale = 1f }
             };
         }
 
@@ -292,8 +295,11 @@ public partial class BuildingSystem
         decorationOverlay.SetActive(true);
         RefreshDecorationsUI();
 
-        if (decorationScrollRect != null)
-            decorationScrollRect.horizontalNormalizedPosition = 0f;
+        Canvas.ForceUpdateCanvases();
+        ResizeDecorationCards();
+        LayoutRebuilder.ForceRebuildLayoutImmediate(decorationContent);
+        decorationScrollRect.StopMovement();
+        decorationScrollRect.horizontalNormalizedPosition = 0f;
     }
 
     public void CloseDecorations()
@@ -320,167 +326,92 @@ public partial class BuildingSystem
             return;
         }
 
+        ResizeDecorationCards();
         RefreshDecorationsUI();
     }
 
+    // Island Decorations uses the shared landscape palette and respects the device safe area.
     private void BuildDecorationUI()
     {
-        if (decorationOverlay != null)
-            return;
+        decorationOverlay = LandscapePanel.Modal("Island Decorations", 95, out var safe);
 
-        decorationOverlay = new GameObject(
-            "Decoration Shop Drawer",
-            typeof(RectTransform),
-            typeof(Canvas),
-            typeof(CanvasScaler),
-            typeof(GraphicRaycaster)
-        );
+        var backdrop = decorationOverlay.transform.Find("Backdrop").GetComponent<Image>();
+        backdrop.color = new Color(.02f, .20f, .22f, .18f);
+        var dismiss = backdrop.gameObject.AddComponent<Button>();
+        dismiss.transition = Selectable.Transition.None;
+        dismiss.targetGraphic = backdrop;
+        dismiss.onClick.AddListener(CloseDecorations);
 
-        var canvas = decorationOverlay.GetComponent<Canvas>();
-        canvas.renderMode = RenderMode.ScreenSpaceOverlay;
-        canvas.sortingOrder = 95;
+        var drawer = LandscapePanel.Tile("Drawer", safe, LandscapePanel.Sand, .008f, 0, .992f, .35f,
+            true, 28, true);
+        LandscapePanel.DropShadow(drawer);
+        var font = heading != null ? heading.font : null;
+        var title = LandscapePanel.Copy("ISLAND DECORATIONS", drawer.transform, font, 34, .021f, .79f, .85f, .979f,
+            true, TextAlignmentOptions.Left);
+        title.color = LandscapePanel.Lagoon;
 
-        var scaler = decorationOverlay.GetComponent<CanvasScaler>();
-        scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
-        scaler.referenceResolution = new Vector2(1280, 720);
-        scaler.matchWidthOrHeight = 0.5f;
+        var close = LandscapePanel.Action("Close", drawer.transform, font, LandscapePanel.Red, CloseDecorations, out _);
+        LandscapePanel.Place((RectTransform)close.transform, .875f, .806f, .982f, .96f);
 
-        // Tapping anywhere above the bottom 1/3 drawer dismisses it.
-        var backdropGo = ImageObject("Backdrop", decorationOverlay.transform, new Color(0f, 0f, 0f, 0.25f));
-        Anchor(backdropGo.transform, 0f, 0.34f, 1f, 1f);
-        var backdropBtn = backdropGo.AddComponent<Button>();
-        backdropBtn.transition = Selectable.Transition.None;
-        backdropBtn.targetGraphic = backdropGo.GetComponent<Image>();
-        backdropBtn.onClick.AddListener(CloseDecorations);
+        var scrollArea = LandscapePanel.Block("Decoration scroll", drawer.transform, Color.clear);
+        LandscapePanel.Place(scrollArea.rectTransform, .018f, .022f, .982f, .795f);
+        decorationScrollRect = scrollArea.gameObject.AddComponent<ScrollRect>();
 
-        // Bottom 1/3 full-width drawer.
-        var drawerGo = ImageObject("DrawerPanel", decorationOverlay.transform, new Color(0.055f, 0.14f, 0.18f, 0.97f));
-        Anchor(drawerGo.transform, 0f, 0f, 1f, 0.34f);
+        var viewport = LandscapePanel.Container("Viewport", scrollArea.transform, 0, 0, 1, 1);
+        viewport.gameObject.AddComponent<RectMask2D>();
+        viewport.offsetMin = new Vector2(0, 15);
+        decorationContent = LandscapePanel.Container("Cards", viewport, 0, 0, 0, 1);
+        decorationContent.pivot = new Vector2(0, .5f);
 
-        var topLine = ImageObject("TopAccent", drawerGo.transform, new Color(0.45f, 0.72f, 0.80f, 0.85f));
-        Anchor(topLine.transform, 0f, 0.985f, 1f, 1f);
+        decorationCardLayout = decorationContent.gameObject.AddComponent<HorizontalLayoutGroup>();
+        decorationCardLayout.padding = new RectOffset(4, 4, 4, 6);
+        decorationCardLayout.spacing = 18f;
+        decorationCardLayout.childControlWidth = true;
+        decorationCardLayout.childControlHeight = true;
+        decorationCardLayout.childForceExpandWidth = false;
+        decorationCardLayout.childForceExpandHeight = true;
+        var contentSize = decorationContent.gameObject.AddComponent<ContentSizeFitter>();
+        contentSize.horizontalFit = ContentSizeFitter.FitMode.PreferredSize;
 
-        // Header bar (title and close button only; Gems are already shown on the main HUD).
-        var titleGo = new GameObject("Title", typeof(RectTransform), typeof(TextMeshProUGUI));
-        titleGo.transform.SetParent(drawerGo.transform, false);
-        Anchor(titleGo.transform, 0.02f, 0.82f, 0.85f, 0.97f);
-        var titleTmp = titleGo.GetComponent<TextMeshProUGUI>();
-        titleTmp.text = "ISLAND DECORATIONS";
-        titleTmp.fontSize = 22f;
-        titleTmp.fontStyle = FontStyles.Bold;
-        titleTmp.color = Color.white;
-        titleTmp.alignment = TextAlignmentOptions.MidlineLeft;
-        titleTmp.raycastTarget = false;
-
-        var closeGo = ImageObject("CloseButton", drawerGo.transform, new Color(0.75f, 0.25f, 0.22f, 1f));
-        Anchor(closeGo.transform, 0.89f, 0.83f, 0.985f, 0.96f);
-        var closeBtn = closeGo.AddComponent<Button>();
-        closeBtn.targetGraphic = closeGo.GetComponent<Image>();
-        closeBtn.onClick.AddListener(CloseDecorations);
-        var closeTxtGo = new GameObject("Label", typeof(RectTransform), typeof(TextMeshProUGUI));
-        closeTxtGo.transform.SetParent(closeGo.transform, false);
-        Anchor(closeTxtGo.transform, 0f, 0f, 1f, 1f);
-        var closeTmp = closeTxtGo.GetComponent<TextMeshProUGUI>();
-        closeTmp.text = "Close";
-        closeTmp.fontSize = 18f;
-        closeTmp.fontStyle = FontStyles.Bold;
-        closeTmp.color = Color.white;
-        closeTmp.alignment = TextAlignmentOptions.Center;
-        closeTmp.raycastTarget = false;
-
-        // Horizontal scroll view.
-        var scrollGo = new GameObject("ScrollView", typeof(RectTransform), typeof(Image), typeof(ScrollRect));
-        scrollGo.transform.SetParent(drawerGo.transform, false);
-        Anchor(scrollGo.transform, 0.01f, 0.02f, 0.99f, 0.81f);
-        var scrollBg = scrollGo.GetComponent<Image>();
-        scrollBg.color = new Color(0f, 0f, 0f, 0f);
-        scrollBg.raycastTarget = true;
-
-        var viewportGo = new GameObject("Viewport", typeof(RectTransform), typeof(RectMask2D));
-        viewportGo.transform.SetParent(scrollGo.transform, false);
-        var viewportRt = viewportGo.GetComponent<RectTransform>();
-        viewportRt.anchorMin = Vector2.zero;
-        viewportRt.anchorMax = Vector2.one;
-        viewportRt.offsetMin = new Vector2(0f, 14f);
-        viewportRt.offsetMax = Vector2.zero;
-
-        var contentGo = new GameObject(
-            "Content",
-            typeof(RectTransform),
-            typeof(HorizontalLayoutGroup),
-            typeof(ContentSizeFitter)
-        );
-        contentGo.transform.SetParent(viewportRt, false);
-        decorationContent = contentGo.GetComponent<RectTransform>();
-        decorationContent.anchorMin = new Vector2(0f, 0f);
-        decorationContent.anchorMax = new Vector2(0f, 1f);
-        decorationContent.pivot = new Vector2(0f, 0.5f);
-        decorationContent.anchoredPosition = Vector2.zero;
-        decorationContent.sizeDelta = Vector2.zero;
-
-        var hlg = contentGo.GetComponent<HorizontalLayoutGroup>();
-        hlg.padding = new RectOffset(12, 12, 4, 4);
-        hlg.spacing = 14f;
-        hlg.childControlWidth = false;
-        hlg.childControlHeight = true;
-        hlg.childForceExpandWidth = false;
-        hlg.childForceExpandHeight = true;
-
-        var fitter = contentGo.GetComponent<ContentSizeFitter>();
-        fitter.horizontalFit = ContentSizeFitter.FitMode.PreferredSize;
-        fitter.verticalFit = ContentSizeFitter.FitMode.Unconstrained;
-
-        var scrollbar = CreateHorizontalScrollbar(scrollGo.GetComponent<RectTransform>());
-
-        decorationScrollRect = scrollGo.GetComponent<ScrollRect>();
-        decorationScrollRect.viewport = viewportRt;
+        decorationScrollRect.viewport = viewport;
         decorationScrollRect.content = decorationContent;
         decorationScrollRect.horizontal = true;
         decorationScrollRect.vertical = false;
-        decorationScrollRect.movementType = ScrollRect.MovementType.Elastic;
-        decorationScrollRect.scrollSensitivity = 30f;
-        decorationScrollRect.horizontalScrollbar = scrollbar;
-        decorationScrollRect.horizontalScrollbarVisibility = ScrollRect.ScrollbarVisibility.AutoHideAndExpandViewport;
-
+        decorationScrollRect.movementType = ScrollRect.MovementType.Clamped;
+        decorationScrollRect.scrollSensitivity = 42f;
+        decorationScrollRect.horizontalScrollbar = CreateHorizontalScrollbar(scrollArea.rectTransform);
+        decorationScrollRect.horizontalScrollbarVisibility = ScrollRect.ScrollbarVisibility.AutoHide;
         RebuildDecorationCards();
-        decorationOverlay.SetActive(false);
     }
 
     private static Scrollbar CreateHorizontalScrollbar(RectTransform parent)
     {
-        var sbGo = new GameObject("Scrollbar Horizontal", typeof(RectTransform), typeof(Image), typeof(Scrollbar));
-        var sbRt = sbGo.GetComponent<RectTransform>();
-        sbRt.SetParent(parent, false);
-        sbRt.anchorMin = new Vector2(0f, 0f);
-        sbRt.anchorMax = new Vector2(1f, 0f);
-        sbRt.pivot = new Vector2(0.5f, 0f);
-        sbRt.anchoredPosition = Vector2.zero;
-        sbRt.sizeDelta = new Vector2(0f, 10f);
-
-        sbGo.GetComponent<Image>().color = new Color(0.05f, 0.10f, 0.14f, 0.65f);
-
-        var slidingGo = new GameObject("Sliding Area", typeof(RectTransform));
-        var slidingRt = slidingGo.GetComponent<RectTransform>();
-        slidingRt.SetParent(sbRt, false);
-        slidingRt.anchorMin = Vector2.zero;
-        slidingRt.anchorMax = Vector2.one;
-        slidingRt.offsetMin = Vector2.zero;
-        slidingRt.offsetMax = Vector2.zero;
-
-        var handleGo = new GameObject("Handle", typeof(RectTransform), typeof(Image));
-        var handleRt = handleGo.GetComponent<RectTransform>();
-        handleRt.SetParent(slidingRt, false);
-        handleRt.offsetMin = Vector2.zero;
-        handleRt.offsetMax = Vector2.zero;
-
-        var handleImg = handleGo.GetComponent<Image>();
-        handleImg.color = new Color(0.45f, 0.72f, 0.80f, 0.90f);
-
-        var scrollbar = sbGo.GetComponent<Scrollbar>();
+        var track = LandscapePanel.Tile("Decoration scrollbar", parent, LandscapePanel.Parchment, 0, 0, 1, 0,
+            radius: 8, raycast: true);
+        track.rectTransform.offsetMax = new Vector2(0, 12);
+        var slide = LandscapePanel.Container("Sliding area", track.transform, 0, .12f, 1, .88f);
+        var thumb = LandscapePanel.Tile("Thumb", slide, LandscapePanel.Lagoon, 0, 0, 1, 1, radius: 7, raycast: true);
+        var scrollbar = track.gameObject.AddComponent<Scrollbar>();
         scrollbar.direction = Scrollbar.Direction.LeftToRight;
-        scrollbar.handleRect = handleRt;
-        scrollbar.targetGraphic = handleImg;
+        scrollbar.handleRect = thumb.rectTransform;
+        scrollbar.targetGraphic = thumb;
         return scrollbar;
+    }
+
+    private void ResizeDecorationCards()
+    {
+        float width = decorationScrollRect.viewport.rect.width;
+        if (width <= 0f || Mathf.Approximately(width, decorationViewportWidth)) return;
+        decorationViewportWidth = width;
+
+        const int visibleCards = 6;
+        float gaps = (visibleCards - 1) * decorationCardLayout.spacing + decorationCardLayout.padding.horizontal;
+        float cardWidth = Mathf.Max(255f, (width - gaps) / visibleCards);
+        foreach (var card in decorationCards)
+        {
+            card.size.minWidth = cardWidth;
+            card.size.preferredWidth = cardWidth;
+        }
     }
 
     private void RebuildDecorationCards()
@@ -520,66 +451,37 @@ public partial class BuildingSystem
         DecorationItem item,
         bool isNoDecoration)
     {
-        var cardGo = ImageObject($"Card_{key}", decorationContent, new Color(0.10f, 0.22f, 0.28f, 1f));
-        var le = cardGo.AddComponent<LayoutElement>();
-        le.minWidth = 185f;
-        le.preferredWidth = 185f;
+        var card = LandscapePanel.Tile($"Card {key}", decorationContent, LandscapePanel.Cream, 0, 0, 1, 1,
+            true, 18);
+        LandscapePanel.DropShadow(card);
+        var size = card.gameObject.AddComponent<LayoutElement>();
+        size.minWidth = size.preferredWidth = 255f;
 
-        var previewGo = new GameObject("Preview", typeof(RectTransform), typeof(Image));
-        previewGo.transform.SetParent(cardGo.transform, false);
-        Anchor(previewGo.transform, 0.08f, 0.34f, 0.92f, 0.94f);
-        var previewImg = previewGo.GetComponent<Image>();
-        previewImg.sprite = previewSprite;
-        previewImg.preserveAspect = true;
-        previewImg.raycastTarget = false;
-        previewImg.color = previewSprite != null ? Color.white : new Color(1f, 1f, 1f, 0.15f);
+        var font = heading != null ? heading.font : null;
+        LandscapePanel.Copy(displayName, card.transform, font, 30, .06f, .795f, .94f, .973f,
+            true, TextAlignmentOptions.Left);
+        var preview = ResortArtwork.Picture("Preview", card.transform, previewSprite, .08f, .285f, .92f, .795f);
 
-        var nameGo = new GameObject("Name", typeof(RectTransform), typeof(TextMeshProUGUI));
-        nameGo.transform.SetParent(cardGo.transform, false);
-        Anchor(nameGo.transform, 0.06f, 0.80f, 0.94f, 0.96f);
-        var nameTmp = nameGo.GetComponent<TextMeshProUGUI>();
-        nameTmp.text = displayName;
-        nameTmp.fontSize = 15f;
-        nameTmp.fontStyle = FontStyles.Bold;
-        nameTmp.color = new Color(0.92f, 0.97f, 1f, 0.95f);
-        nameTmp.alignment = TextAlignmentOptions.TopLeft;
-        nameTmp.raycastTarget = false;
-
-        var btnGo = ImageObject("ActionButton", cardGo.transform, new Color(0.85f, 0.34f, 0.08f, 1f));
-        Anchor(btnGo.transform, 0.06f, 0.05f, 0.94f, 0.31f);
-        var btn = btnGo.AddComponent<Button>();
-        var btnImg = btnGo.GetComponent<Image>();
-        btn.targetGraphic = btnImg;
-
-        var btnTxtGo = new GameObject("Label", typeof(RectTransform), typeof(TextMeshProUGUI));
-        btnTxtGo.transform.SetParent(btnGo.transform, false);
-        Anchor(btnTxtGo.transform, 0.05f, 0.05f, 0.95f, 0.95f);
-        var btnTmp = btnTxtGo.GetComponent<TextMeshProUGUI>();
-        btnTmp.fontSize = 16f;
-        btnTmp.fontStyle = FontStyles.Bold;
-        btnTmp.color = Color.white;
-        btnTmp.alignment = TextAlignmentOptions.Center;
-        btnTmp.raycastTarget = false;
-
-        if (isNoDecoration)
-        {
-            btn.onClick.AddListener(() => TryClearDecoration());
-        }
-        else
-        {
-            var captured = item;
-            btn.onClick.AddListener(() => OnDecorationCardClicked(captured));
-        }
+        Action onClick = isNoDecoration ? () => TryClearDecoration() : () => OnDecorationCardClicked(item);
+        var action = LandscapePanel.Action("", card.transform, font, LandscapePanel.Lagoon, onClick, out var caption);
+        LandscapePanel.Place((RectTransform)action.transform, .06f, .055f, .94f, .266f);
+        var colors = action.colors;
+        colors.disabledColor = Color.white;
+        action.colors = colors;
+        var gemIcon = ResortArtwork.Picture("Gems", action.transform, ResortArtwork.UI?.gems,
+            .31f, .16f, .465f, .84f);
+        gemIcon.enabled = false;
 
         decorationCards.Add(new DecorationCardView
         {
             isNoDecoration = isNoDecoration,
             item = item,
-            previewImage = previewImg,
-            titleText = nameTmp,
-            actionButton = btn,
-            actionButtonImage = btnImg,
-            actionButtonText = btnTmp
+            previewImage = preview,
+            size = size,
+            actionButton = action,
+            actionButtonImage = action.image,
+            actionButtonText = caption,
+            gemIcon = gemIcon
         });
     }
 
@@ -596,93 +498,43 @@ public partial class BuildingSystem
 
     private void RefreshDecorationsUI()
     {
-        if (decorationOverlay == null || !decorationOverlay.activeSelf)
-            return;
+        if (decorationOverlay == null || !decorationOverlay.activeSelf) return;
 
-        foreach (var cardView in decorationCards)
+        foreach (var card in decorationCards)
         {
-            if (cardView == null)
-                continue;
-
-            bool interactable;
-            string caption;
-            Color btnColor;
-
-            if (cardView.isNoDecoration)
+            var item = card.item;
+            Sprite preview = card.isNoDecoration ? defaultDecorationSiteSprite : item.sprite;
+            if (card.previewImage.sprite != preview)
             {
-                if (cardView.previewImage != null && cardView.previewImage.sprite != defaultDecorationSiteSprite)
-                {
-                    cardView.previewImage.sprite = defaultDecorationSiteSprite;
-                    cardView.previewImage.color = defaultDecorationSiteSprite != null
-                        ? Color.white
-                        : new Color(1f, 1f, 1f, 0.15f);
-                }
+                card.previewImage.sprite = preview;
+                card.previewImage.enabled = preview != null;
+            }
 
-                bool isDefaultActive = string.IsNullOrEmpty(placedDecorationId);
-                if (isDefaultActive)
-                {
-                    interactable = false;
-                    caption = "Placed";
-                    btnColor = new Color(0.32f, 0.35f, 0.38f, 0.75f);
-                }
-                else
-                {
-                    interactable = !waveActive;
-                    caption = "Place";
-                    btnColor = interactable
-                        ? new Color(0.12f, 0.52f, 0.35f, 1f)
-                        : new Color(0.32f, 0.35f, 0.38f, 0.75f);
-                }
+            bool equipped = card.isNoDecoration ? string.IsNullOrEmpty(placedDecorationId) : IsDecorationPlaced(item.id);
+            bool buying = !card.isNoDecoration && !item.owned;
+            bool canAct = card.isNoDecoration ? !equipped && !waveActive
+                : buying ? CanBuyDecoration(item)
+                : CanPlaceDecoration(item);
+            bool showGem = buying && card.gemIcon.sprite != null;
+            if (card.gemIcon.enabled != showGem)
+            {
+                card.gemIcon.enabled = showGem;
+                LandscapePanel.Place(card.actionButtonText.rectTransform, showGem ? .47f : .03f, .02f, .97f, .98f);
+                card.actionButtonText.alignment = showGem ? TextAlignmentOptions.Left : TextAlignmentOptions.Center;
+            }
+
+            card.actionButton.interactable = canAct;
+            if (equipped)
+            {
+                card.actionButtonImage.color = new Color32(45, 130, 80, 255);
+                card.actionButtonText.text = "Equipped";
+                card.actionButtonText.color = Color.white;
             }
             else
             {
-                var item = cardView.item;
-                if (item == null)
-                    continue;
-
-                if (cardView.previewImage != null && cardView.previewImage.sprite != item.sprite)
-                {
-                    cardView.previewImage.sprite = item.sprite;
-                    cardView.previewImage.color = item.sprite != null ? Color.white : new Color(1f, 1f, 1f, 0.15f);
-                }
-
-                bool placed = IsDecorationPlaced(item.id);
-                if (!item.owned)
-                {
-                    interactable = CanBuyDecoration(item);
-                    caption = $"Buy - {item.gemCost} Gems";
-                    btnColor = interactable
-                        ? new Color(0.85f, 0.34f, 0.08f, 1f)
-                        : new Color(0.32f, 0.35f, 0.38f, 0.75f);
-                }
-                else if (placed)
-                {
-                    interactable = false;
-                    caption = "Placed";
-                    btnColor = new Color(0.32f, 0.35f, 0.38f, 0.75f);
-                }
-                else
-                {
-                    interactable = CanPlaceDecoration(item);
-                    caption = "Place";
-                    btnColor = interactable
-                        ? new Color(0.12f, 0.52f, 0.35f, 1f)
-                        : new Color(0.32f, 0.35f, 0.38f, 0.75f);
-                }
-            }
-
-            if (cardView.actionButton != null)
-                cardView.actionButton.interactable = interactable;
-
-            if (cardView.actionButtonImage != null)
-                cardView.actionButtonImage.color = btnColor;
-
-            if (cardView.actionButtonText != null)
-            {
-                cardView.actionButtonText.text = caption;
-                cardView.actionButtonText.color = interactable
-                    ? Color.white
-                    : new Color(0.80f, 0.82f, 0.84f, 0.85f);
+                card.actionButtonImage.color = canAct ? LandscapePanel.Lagoon : LandscapePanel.Parchment;
+                card.actionButtonText.text = buying ? (showGem ? item.gemCost.ToString() : $"{item.gemCost} Gems") : "Place";
+                card.actionButtonText.color = canAct ? Color.white : LandscapePanel.Ink;
             }
         }
     }

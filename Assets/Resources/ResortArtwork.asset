@@ -1,0 +1,27 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 2b1a4e5db629490a9149aa9e314046f0, type: 3}
+  m_Name: ResortArtwork
+  m_EditorClassIdentifier: Assembly-CSharp::ResortArtwork
+  settings: {fileID: 2800000, guid: 0e21b6e5e344425888dbecbf200a00bb, type: 3}
+  gems: {fileID: 2800000, guid: 5955212084eead12abcdf9415d54b7f9, type: 3}
+  checklist: {fileID: 2800000, guid: 10da6b4ccc9b415888d30c7878c74812, type: 3}
+  butler: {fileID: 2800000, guid: a7fc736d825ebd3dc9da2329d8fbc979, type: 3}
+  resortValue: {fileID: 2800000, guid: 4b70cdccf27a992ff9e929e5a8c29f1b, type: 3}
+  materials: {fileID: 2800000, guid: 255155f0e521b09f98d7d931247cd865, type: 3}
+  tourist: {fileID: 2800000, guid: 5370bba654969d8948f846151ff45005, type: 3}
+  worker: {fileID: 2800000, guid: dfc6d7ebde03e48778586817c6c05ff9, type: 3}
+  reputation: {fileID: 2800000, guid: 447b5d1f2c2dde053a89068aa7defe09, type: 3}
+  satisfaction: {fileID: 2800000, guid: 809fd6662c1c48f495f476cf75c9471c, type: 3}
+  coins: {fileID: 2800000, guid: 50d80904af2ff761b860576c037a0976, type: 3}
+  captain: {fileID: 2800000, guid: b1ef8bff166b643f89bbf14f1021d068, type: 3}
+  energy: {fileID: 2800000, guid: 266fca3afc82daa4f8e328428c4b9c6c, type: 3}

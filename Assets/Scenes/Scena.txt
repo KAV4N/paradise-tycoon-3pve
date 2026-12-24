@@ -1,0 +1,216 @@
+Assets/Scenes/Game.unity
+Komponent WaveUIController (`783816997`) má `hudSafeArea` priradený k `1973818219`. Image `106403946` na pozadí pôvodného GuestCountText je vypnutý. Šesť pôvodných objektov rámov zdrojov je neaktívnych.
+
+--- !u!114 &783816997
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 783816992}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 809573b1f1d20c44bb9cc1d5b51c72b3, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::WaveUIController
+  hudSafeArea: {fileID: 1973818219}
+  needDisplayConfigs:
+  - type: 1
+    displayName: Rooms
+    icon: {fileID: -8414737320333872229, guid: 11cfc96f2d7d732498f1635853c99ab1, type: 3}
+    isUnlockedByDefault: 1
+  - type: 2
+    displayName: Food
+    icon: {fileID: -7950371645613355022, guid: a6f46131938342d4a9d9860a2d873c89, type: 3}
+    isUnlockedByDefault: 1
+  - type: 3
+    displayName: Drinks
+    icon: {fileID: -2889331414444735711, guid: 724f6d7986485d24e8a1fa212cca5bbf, type: 3}
+    isUnlockedByDefault: 1
+  - type: 4
+    displayName: Relax
+    icon: {fileID: -8585479135664255487, guid: d1244e9ddb00eb64fbf807692dec39b0, type: 3}
+    isUnlockedByDefault: 1
+  - type: 5
+    displayName: Ocean View
+    icon: {fileID: 9094025545867308355, guid: e1b0b1e48e04fd84b9b2339bdffee557, type: 3}
+    isUnlockedByDefault: 1
+  startWaveButton: {fileID: 773644175}
+  startWaveButtonTexture: {fileID: 773644178}
+  waveStatusIndicatorText: {fileID: 1929234819}
+  waveStatusIndicatorContainer: {fileID: 1122944570}
+  openSidePanelArrowButton: {fileID: 174800929}
+  sidePanel: {fileID: 1009881670}
+  closeSidePanelButton: {fileID: 111140391}
+  waveStatusTitleText: {fileID: 113796080}
+  guestCountText: {fileID: 700002960}
+  satisfactionFill: {fileID: 1391249364}
+  satisfactionScoreText: {fileID: 1371157690}
+  needItemsContainer: {fileID: 1723159453}
+  needItemPrefab: {fileID: 382518230299740487, guid: 1c2f585f43569ac47a8cb5738405ddc2, type: 3}
+  feedbackContainer: {fileID: 0}
+  customerPortrait: {fileID: 2117369392}
+  feedbackQuoteText: {fileID: 8822127}
+  progressLabel: {fileID: 492807330}
+
+--- !u!114 &106403946
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 106403944}
+  m_Enabled: 0
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: fe87c0e1cc204ed48ad3b37840f39efc, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: UnityEngine.UI::UnityEngine.UI.Image
+  m_Material: {fileID: 0}
+  m_Color: {r: 1, g: 1, b: 1, a: 1}
+  m_RaycastTarget: 1
+  m_RaycastPadding: {x: 0, y: 0, z: 0, w: 0}
+  m_Maskable: 1
+  m_OnCullStateChanged:
+    m_PersistentCalls:
+      m_Calls: []
+  m_Sprite: {fileID: 5042561628840275731, guid: 205ccb0ced78c6157bd9f439f85a4f4a, type: 3}
+  m_Type: 0
+  m_PreserveAspect: 0
+  m_FillCenter: 1
+  m_FillMethod: 4
+  m_FillAmount: 1
+  m_FillClockwise: 1
+  m_FillOrigin: 0
+  m_UseSpriteMesh: 0
+  m_PixelsPerUnitMultiplier: 1
+
+--- !u!1 &188291993
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 188291994}
+  - component: {fileID: 188291996}
+  - component: {fileID: 188291995}
+  m_Layer: 0
+  m_Name: MaterialFrame
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 0
+
+--- !u!1 &510895808
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 510895809}
+  - component: {fileID: 510895811}
+  - component: {fileID: 510895810}
+  m_Layer: 0
+  m_Name: ReputationFrame
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 0
+
+--- !u!1 &1417910473
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 1417910474}
+  - component: {fileID: 1417910476}
+  - component: {fileID: 1417910475}
+  m_Layer: 0
+  m_Name: GemsFrame
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 0
+
+--- !u!1 &1501572202
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 1501572203}
+  - component: {fileID: 1501572205}
+  - component: {fileID: 1501572204}
+  m_Layer: 0
+  m_Name: CoinsFrame
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 0
+
+--- !u!1 &1683454992
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 1683454993}
+  - component: {fileID: 1683454995}
+  - component: {fileID: 1683454994}
+  m_Layer: 0
+  m_Name: EnergyFrame
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 0
+
+--- !u!1 &1848810480
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 1848810481}
+  - component: {fileID: 1848810483}
+  - component: {fileID: 1848810482}
+  m_Layer: 0
+  m_Name: ResortValueFrame
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 0
+
+--- !u!114 &1973818219
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1973818217}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 4bebf176421f64949b91c92c009d02d3, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::SafeAreaFitter
+  applyLeft: 1
+  applyRight: 1
+  applyTop: 1
+  applyBottom: 1

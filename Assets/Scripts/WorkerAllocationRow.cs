@@ -26,4 +26,8 @@ public sealed class WorkerAllocationRow : MonoBehaviour
     public Button hireManagerButton;
     public TMP_Text hireManagerText;
     public TMP_Text managerUnavailableText;
+
+    // [PT3-356] Zmenené: Vizuálny stav obsadenia a výkonu v kartách S3.
+    internal Image occupancyFill;
+    internal Image serviceProgress;
 }
