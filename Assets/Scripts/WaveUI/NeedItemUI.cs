@@ -2,7 +2,8 @@ using UnityEngine;
 using UnityEngine.UI;
 using TMPro;
 
-public class NeedItemUI : MonoBehaviour
+// [PT3-351, PT3-352] Zmenené: Karta zdieľa stav s landscape rozložením a obsadenosťou.
+public partial class NeedItemUI : MonoBehaviour
 {
     [Header("UI Elements")]
     [SerializeField] private Image needIcon;
@@ -43,7 +44,9 @@ public class NeedItemUI : MonoBehaviour
 
         if (progressBarFill != null)
         {
-            progressBarFill.fillAmount = Mathf.Clamp01(ratio);
+            // [PT3-351] Zmenené: Zaoblený progress používa šírku výplne.
+            if (progressBarFill.type == Image.Type.Sliced) LandscapePanel.Progress(progressBarFill, ratio);
+            else progressBarFill.fillAmount = Mathf.Clamp01(ratio);
             progressBarFill.color = isBottleneck ? warningBarColor : normalBarColor;
         }
 
@@ -69,7 +72,7 @@ public class NeedItemUI : MonoBehaviour
     {
         lastSnapshot = need;
         UpdateProgress(need.Completed, need.Total, currentStatus == NeedStatus.BOTTLENECK);
-        if (progressBarFill != null)
+        if (progressBarFill != null && progressBarFill.type != Image.Type.Sliced)
         {
             progressBarFill.type = Image.Type.Simple;
             var rect = progressBarFill.rectTransform;

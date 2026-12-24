@@ -132,6 +132,7 @@ public partial class WaveUIController
     }
 
     private bool allWavesShown;
+    internal bool IsNeedsOpen => sidePanel != null && sidePanel.activeInHierarchy;
 
     // [PT3-351] Zmenené: Needs sa sprístupní po spustení vlny a zostane dostupný počas pauzy.
     private bool CanPresentNeeds => presentationState == GameState.WAVE_INCOMING || presentationState == GameState.WAVE_ACTIVE ||

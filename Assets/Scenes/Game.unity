@@ -2771,6 +2771,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 505bbccfdd917c79abc3f36cb7c04846, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::WorkerAllocationUI
+  hudSafeArea: {fileID: 1973818219}
   buildingSystem: {fileID: 412647459}
   gameStateManager: {fileID: 666306819}
   s3Panel: {fileID: 430339239}
@@ -2789,7 +2790,7 @@ MonoBehaviour:
   normalColor: {r: 0.1, g: 0.22, b: 0.28, a: 1}
   sourceColor: {r: 1, g: 0.5, b: 0.08, a: 1}
   targetColor: {r: 0.25, g: 0.9, b: 0.55, a: 1}
-  moveHint: Moving Worker from {0}. Select a green row, or select the source again to cancel.
+  moveHint: Moving a Worker from {0}. Tap Move here to transfer them, or Cancel to stop.
 --- !u!4 &221390647
 Transform:
   m_ObjectHideFlags: 0
@@ -5817,40 +5818,42 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: d4ae67c88ff8d044382862781359eba8, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::MvpBuildingSystem
+  lockedBuildingShader: {fileID: 4800000, guid: 4844064123604fd3a37f01605c647f90, type: 3}
+  workerPortrait: {fileID: 2800000, guid: dfc6d7ebde03e48778586817c6c05ff9, type: 3}
   boostButton: {fileID: 229702558}
   boostLabel: {fileID: 737991892}
   boostTimerFill: {fileID: 1711177305}
   decorations:
   - id: decor1
-    displayName: Decor 1
+    displayName: Surfboards
     gemCost: 10
     sprite: {fileID: 200821158204442864, guid: 18f3c06e7991dd04a8aa0e5544df5744, type: 3}
     placementOffset: {x: 0, y: 0}
     placementScale: 1
     owned: 0
   - id: decor2
-    displayName: Decor 2
+    displayName: Sand Castle
     gemCost: 15
     sprite: {fileID: -4090077222770936602, guid: fda37ef2bdde9dd4495bcd07ac44de0f, type: 3}
     placementOffset: {x: 0, y: 0}
     placementScale: 1
     owned: 0
   - id: decor3
-    displayName: Decor 3
+    displayName: Tiki Totem
     gemCost: 20
     sprite: {fileID: 7784953088262891153, guid: b162a81a258b969479ed21ab07ec7b0f, type: 3}
     placementOffset: {x: 0, y: 0}
     placementScale: 1
     owned: 0
   - id: decor4
-    displayName: Decor 4
+    displayName: Coconut Statue
     gemCost: 25
     sprite: {fileID: -555070083242252199, guid: ac570899ad74e6c4883a01d0521ae005, type: 3}
     placementOffset: {x: 0, y: 0}
     placementScale: 1
     owned: 0
   - id: decor5
-    displayName: Decor 5
+    displayName: Tropical Urn
     gemCost: 30
     sprite: {fileID: 7964169672162636328, guid: edcb1ac451e657e428934a948ee758e5, type: 3}
     placementOffset: {x: 0, y: 0}
@@ -11687,6 +11690,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 809573b1f1d20c44bb9cc1d5b51c72b3, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::WaveUIController
+  hudSafeArea: {fileID: 1973818219}
   needDisplayConfigs:
   - type: 1
     displayName: Rooms
